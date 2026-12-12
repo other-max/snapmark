@@ -49,7 +49,8 @@ fn render_test(out: &str) {
 }
 
 /// Runs after the overlay has closed: shadow, PNG, save, clipboard, notification.
-fn save_and_copy(img: export::Rgba, config: &config::Config) {
+/// `save: false` copies to the clipboard only.
+fn save_and_copy(img: export::Rgba, save: bool, config: &config::Config) {
     let sh = &config.shadow;
     let out = if sh.enabled {
         export::with_drop_shadow(&img, &export::Shadow { radius: sh.radius, offset: (0, sh.offset_y), opacity: sh.opacity })
@@ -57,6 +58,13 @@ fn save_and_copy(img: export::Rgba, config: &config::Config) {
         img
     };
     let png = export::encode_png(&out);
+    if !save {
+        if let Err(e) = export::copy_to_clipboard(&png) {
+            eprintln!("snapmark: clipboard failed: {e}");
+        }
+        export::notify_copied();
+        return;
+    }
     let saved = match export::save(&png, &config.save_dir()) {
         Ok(path) => {
             println!("{}", path.display());
@@ -90,8 +98,8 @@ fn main() {
         Some(other) => eprintln!("snapmark: unknown argument {other}"),
         None => match capture::capture_all() {
             Ok(images) => {
-                if let Some(img) = editor::run(images) {
-                    save_and_copy(img, &config);
+                if let Some((img, save)) = editor::run(images) {
+                    save_and_copy(img, save, &config);
                 }
             }
             Err(e) => eprintln!("snapmark: capture failed: {e}"),

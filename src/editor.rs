@@ -131,7 +131,10 @@ pub enum Msg {
     Undo,
     Redo,
     Delete,
+    /// Save a file and copy.
     Done,
+    /// Copy to the clipboard only.
+    Copy,
     Discard,
     Noop,
 }
@@ -193,7 +196,8 @@ pub struct Editor {
 
 /// The finished composite, handed back to `main` so saving and copying happen after the
 /// overlay is gone (no frozen screen, and wl-copy isn't fighting our keyboard grab).
-pub type Outcome = std::sync::Arc<std::sync::Mutex<Option<export::Rgba>>>;
+/// The image, and whether to also save it to a file (false = clipboard only).
+pub type Outcome = std::sync::Arc<std::sync::Mutex<Option<(export::Rgba, bool)>>>;
 
 pub struct Flags {
     pub images: Vec<OutputImage>,
@@ -201,7 +205,7 @@ pub struct Flags {
 }
 
 /// Runs the overlay; returns the annotated region, or None if cancelled.
-pub fn run(images: Vec<OutputImage>) -> Option<export::Rgba> {
+pub fn run(images: Vec<OutputImage>) -> Option<(export::Rgba, bool)> {
     let outcome: Outcome = Default::default();
     let settings = Settings::default().no_main_window(true).exit_on_close(false);
     if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, outcome: outcome.clone() }) {
@@ -815,7 +819,8 @@ impl Editor {
             Key::Character("Z") if ctrl => return self.update_msg(Msg::Redo),
             Key::Character("z") if ctrl => return self.update_msg(Msg::Undo),
             Key::Character("y") if ctrl => return self.update_msg(Msg::Redo),
-            Key::Character("c") if ctrl => return self.update_msg(Msg::Done),
+            Key::Character("c") if ctrl => return self.update_msg(Msg::Copy),
+            Key::Character("s") if ctrl => return self.update_msg(Msg::Done),
             Key::Named(Named::Enter) => return self.update_msg(Msg::Done),
             Key::Named(Named::Delete) | Key::Named(Named::Backspace) => return self.update_msg(Msg::Delete),
             Key::Named(Named::Escape) => {
@@ -842,7 +847,7 @@ impl Editor {
         Task::none()
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self, save: bool) {
         if self.finished {
             return;
         }
@@ -851,7 +856,7 @@ impl Editor {
         let Some(pm) = self.compose(None) else { return };
         let img = export::Rgba { width: pm.width(), height: pm.height(), data: render::rgba_from_pixmap(&pm) };
         if let Ok(mut slot) = self.outcome.lock() {
-            *slot = Some(img);
+            *slot = Some((img, save));
         }
     }
 
@@ -981,11 +986,11 @@ impl Editor {
                     self.sync_step_counter();
                 }
             }
-            Msg::Done => {
+            m @ (Msg::Done | Msg::Copy) => {
                 if !self.region.is_some_and(|r| r.w >= 1.0 && r.h >= 1.0) {
                     return Task::none();
                 }
-                self.finish();
+                self.finish(matches!(m, Msg::Done));
                 return cosmic::iced::exit();
             }
             Msg::Discard => {
@@ -1049,11 +1054,8 @@ impl Editor {
             .push(icon_btn(crate::icons::redo(), "Redo  (Ctrl+Shift+Z)".into(), Msg::Redo, false))
             .push(widget::Space::new().width(8))
             .push(icon_btn(crate::icons::close(), "Discard  (Esc)".into(), Msg::Discard, false))
-            .push(widget::tooltip(
-                widget::button::suggested("Done").on_press(Msg::Done),
-                widget::text::body("Save and copy  (Enter)"),
-                widget::tooltip::Position::Bottom,
-            ));
+            .push(icon_btn(crate::icons::copy(), "Copy to clipboard  (Ctrl+C)".into(), Msg::Copy, false))
+            .push(icon_btn(crate::icons::copy_save(), "Copy and save  (Enter or Ctrl+S)".into(), Msg::Done, true));
 
         let mut col = widget::Column::new().spacing(6).push(row);
         if self.tool == Tool::Emoji {

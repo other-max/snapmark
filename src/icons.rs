@@ -52,3 +52,12 @@ pub fn plus() -> icon::Handle {
 pub fn close() -> icon::Handle {
     svg(r##"<path d="M6 6 L18 18 M18 6 L6 18"/>"##)
 }
+
+/// Two overlapping sheets.
+pub fn copy() -> icon::Handle {
+    svg(r##"<rect x="8.5" y="8.5" width="11" height="12" rx="1.5"/><path d="M15.5 8.5 V5 a1.5 1.5 0 0 0 -1.5 -1.5 H6 a1.5 1.5 0 0 0 -1.5 1.5 V15 a1.5 1.5 0 0 0 1.5 1.5 H8.5"/>"##)
+}
+/// Save (floppy disk); the action also copies.
+pub fn copy_save() -> icon::Handle {
+    svg(r##"<path d="M5 3.5 H16 L20.5 8 V19 a1.5 1.5 0 0 1 -1.5 1.5 H5 a1.5 1.5 0 0 1 -1.5 -1.5 V5 a1.5 1.5 0 0 1 1.5 -1.5 Z"/><path d="M7.5 3.5 V8.5 H14.5 V3.5"/><rect x="7" y="13" width="10" height="7.5"/>"##)
+}

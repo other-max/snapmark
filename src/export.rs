@@ -148,3 +148,11 @@ pub fn notify(path: &std::path::Path) {
         .stderr(Stdio::null())
         .spawn();
 }
+
+pub fn notify_copied() {
+    let _ = Command::new("notify-send")
+        .args(["-a", "Snapmark", "-i", "edit-copy", "Screenshot copied", "On the clipboard (not saved)"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
