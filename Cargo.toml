@@ -2,6 +2,8 @@
 name = "snapmark"
 version = "0.1.0"
 edition = "2024"
+description = "Region screenshots with in-place annotation for the COSMIC desktop"
+license = "MIT"
 
 [dependencies]
 chrono = "0.4.46"
