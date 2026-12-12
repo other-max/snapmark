@@ -454,12 +454,27 @@ impl Editor {
             img
         };
         let png = export::encode_png(&out);
-        match export::save(&png, &self.cfg.save_dir()) {
-            Ok(path) => println!("{}", path.display()),
-            Err(e) => eprintln!("snapmark: save failed: {e}"),
+        let saved = match export::save(&png, &self.cfg.save_dir()) {
+            Ok(path) => {
+                println!("{}", path.display());
+                Some(path)
+            }
+            Err(e) => {
+                eprintln!("snapmark: save failed: {e}");
+                None
+            }
+        };
+        // Path first, then the image: Ctrl+V pastes the image and the path sits one
+        // entry back in clipboard history (same as the old flameshot-copy "both").
+        if let Some(path) = &saved {
+            export::copy_text(&path.display().to_string());
+            std::thread::sleep(std::time::Duration::from_millis(300));
         }
         if let Err(e) = export::copy_to_clipboard(&png) {
             eprintln!("snapmark: clipboard failed: {e}");
+        }
+        if let Some(path) = &saved {
+            export::notify(path);
         }
     }
 

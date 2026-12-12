@@ -135,3 +135,16 @@ pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+pub fn copy_text(text: &str) {
+    let _ = Command::new("wl-copy").arg("-n").arg(text).status();
+}
+
+pub fn notify(path: &std::path::Path) {
+    let p = path.display().to_string();
+    let _ = Command::new("notify-send")
+        .args(["-a", "Snapmark", "-i", &p, "Screenshot copied", &p])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
