@@ -150,6 +150,8 @@ pub struct Editor {
     objs: Vec<Obj>,
     rend: Renderer,
     view: Option<Tiles>,
+    /// The composite the current `view` tiles were cut from.
+    last_pm: Option<Pixmap>,
     tool: Tool,
     color: Rgb,
     size: usize,
@@ -178,10 +180,11 @@ pub fn run(images: Vec<OutputImage>, config: Config) {
     }
 }
 
-/// Image pieces small enough to sit in the GPU atlas whole. Big images get split by
-/// the renderer itself, and some of those pieces fail to draw.
+/// Images are drawn as tiles. Each tile must stay under the renderer's 2 MB limit for
+/// same-frame uploads: anything bigger is uploaded on a worker thread and skipped until
+/// it lands, which shows as flicker. 512 × 512 × 4 = 1 MB.
 type Tiles = Vec<(Rectangle, ImageHandle)>;
-const TILE: u32 = 1024;
+const TILE: u32 = 512;
 
 fn tiles(w: u32, h: u32, rgba: &[u8]) -> Tiles {
     let mut out = Vec::new();
@@ -198,6 +201,37 @@ fn tiles(w: u32, h: u32, rgba: &[u8]) -> Tiles {
                 Rectangle::new(Point::new(tx as f32, ty as f32), Size::new(tw as f32, th as f32)),
                 ImageHandle::from_rgba(tw, th, buf),
             ));
+        }
+    }
+    out
+}
+
+/// Like `tiles`, but keeps the old handle for any tile whose pixels are unchanged since
+/// `prev`, so a drag only re-uploads the few tiles under what moved.
+fn tiles_reusing(pm: &Pixmap, prev: Option<(&Pixmap, &Tiles)>) -> Tiles {
+    let (w, h) = (pm.width(), pm.height());
+    let prev = prev.filter(|(old, t)| old.width() == w && old.height() == h && !t.is_empty());
+    let mut out = Vec::new();
+    let mut k = 0;
+    for ty in (0..h).step_by(TILE as usize) {
+        for tx in (0..w).step_by(TILE as usize) {
+            let tw = TILE.min(w - tx);
+            let th = TILE.min(h - ty);
+            let rows = || (ty..ty + th).map(move |y| (((y * w + tx) * 4) as usize, (tw * 4) as usize));
+            let same = prev.is_some_and(|(old, _)| {
+                rows().all(|(o, n)| old.data()[o..o + n] == pm.data()[o..o + n])
+            });
+            let rect = Rectangle::new(Point::new(tx as f32, ty as f32), Size::new(tw as f32, th as f32));
+            if same {
+                out.push((rect, prev.unwrap().1[k].1.clone()));
+            } else {
+                let mut buf = Vec::with_capacity((tw * th * 4) as usize);
+                for (o, n) in rows() {
+                    buf.extend_from_slice(&pm.data()[o..o + n]);
+                }
+                out.push((rect, ImageHandle::from_rgba(tw, th, buf)));
+            }
+            k += 1;
         }
     }
     out
@@ -306,7 +340,18 @@ impl Editor {
                 }
             }
         }
-        self.view = pm.map(|pm| tiles(pm.width(), pm.height(), pm.data()));
+        match pm {
+            Some(pm) => {
+                let prev = self.last_pm.as_ref().zip(self.view.as_ref());
+                let t = tiles_reusing(&pm, prev);
+                self.view = Some(t);
+                self.last_pm = Some(pm);
+            }
+            None => {
+                self.view = None;
+                self.last_pm = None;
+            }
+        }
     }
 
     fn finish_editing(&mut self) {
@@ -1004,6 +1049,7 @@ impl cosmic::Application for Editor {
             objs: Vec::new(),
             rend: Renderer::new(),
             view: None,
+            last_pm: None,
             tool: Tool::Arrow,
             color: PALETTE[0],
             size: 1,
