@@ -11,3 +11,17 @@ rustix = { version = "1.1.6", features = ["fs", "mm"] }
 smithay-client-toolkit = "0.21"
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["staging", "client"] }
+tiny-skia = "0.11"
+cosmic-text = "*"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+log = "0.4.35"
+env_logger = "0.11.13"
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic.git"
+default-features = false
+features = ["tokio", "winit", "wgpu", "wayland", "dbus-config"]
+
+[profile.release]
+debug = false

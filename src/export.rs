@@ -17,11 +17,6 @@ pub struct Shadow {
     pub opacity: f32,
 }
 
-impl Default for Shadow {
-    fn default() -> Self {
-        Shadow { radius: 14, offset: (0, 6), opacity: 0.38 }
-    }
-}
 
 /// Places `img` on a transparent canvas with a soft black shadow behind it.
 pub fn with_drop_shadow(img: &Rgba, s: &Shadow) -> Rgba {
@@ -119,17 +114,8 @@ pub fn encode_png(img: &Rgba) -> Vec<u8> {
     bytes
 }
 
-pub fn save_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SNAPMARK_DIR") {
-        return PathBuf::from(dir);
-    }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Pictures/Screenshots")
-}
-
-pub fn save(png: &[u8]) -> std::io::Result<PathBuf> {
-    let dir = save_dir();
-    std::fs::create_dir_all(&dir)?;
+pub fn save(png: &[u8], dir: &std::path::Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
     let name = chrono::Local::now().format("snapmark_%Y-%m-%d_%H-%M-%S.png").to_string();
     let path = dir.join(name);
     std::fs::write(&path, png)?;
