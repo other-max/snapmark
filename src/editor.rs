@@ -1,17 +1,31 @@
-//! The annotation editor window (libcosmic).
+//! The in-place editor: a frozen, dimmed full-screen overlay on every monitor (one
+//! layer-shell surface each). Drag a region, then annotate inside it; the region stays
+//! resizable. Everything is in global desktop coordinates (logical px, 100% scale).
 
 use std::time::{Duration, Instant};
 
 use cosmic::app::{Settings, Task};
-use cosmic::iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
-use cosmic::iced::widget::image::Handle as ImageHandle;
-use cosmic::iced::{keyboard, mouse, Border, Color, Length, Point, Rectangle, Size};
+use cosmic::cctk::sctk::output::OutputInfo;
+use cosmic::cctk::wayland_client::protocol::wl_output::WlOutput;
+use cosmic::iced::event::{wayland, PlatformSpecific};
 use cosmic::iced::keyboard::key::Named;
+use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
+    IcedOutput, SctkLayerSurfaceSettings,
+};
+use cosmic::iced::platform_specific::shell::commands::layer_surface::{
+    get_layer_surface, Anchor, KeyboardInteractivity, Layer,
+};
+use cosmic::iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
 use cosmic::iced::widget::container as icontainer;
+use cosmic::iced::widget::image::Handle as ImageHandle;
+use cosmic::iced::{
+    keyboard, mouse, window, Border, Color, Length, Limits, Point, Rectangle, Size, Subscription,
+};
 use cosmic::widget;
 use cosmic::{Core, Element};
 use tiny_skia::Pixmap;
 
+use crate::capture::OutputImage;
 use crate::config::Config;
 use crate::doc::{self, p, Handle, Obj, Rgb, P, PALETTE};
 use crate::export;
@@ -44,14 +58,52 @@ const STEP_R: [f32; 3] = [13.0, 17.0, 23.0];
 const TEXT_PX: [f32; 3] = [16.0, 22.0, 32.0];
 const EMOJI_PX: [f32; 3] = [36.0, 56.0, 84.0];
 
+/// Pick tolerance and handle grab radius, screen px.
+const TOL: f32 = 6.0;
+const GRAB: f32 = 9.0;
+const ROT_GAP: f32 = 28.0;
+/// Rough toolbar footprint, for placing it next to the region.
+const BAR_W: f32 = 1240.0;
+const BAR_H: f32 = 52.0;
+const EMOJI_ROWS_H: f32 = 96.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region { x: f32, y: f32, w: f32, h: f32 }
+
+impl Region {
+    fn from_pts(a: P, b: P) -> Region {
+        Region { x: a.x.min(b.x), y: a.y.min(b.y), w: (a.x - b.x).abs(), h: (a.y - b.y).abs() }
+    }
+    fn contains(&self, q: P) -> bool {
+        q.x >= self.x && q.y >= self.y && q.x <= self.x + self.w && q.y <= self.y + self.h
+    }
+    /// 8 resize handles: (edge mask, position). Mask bits: 1=left 2=right 4=top 8=bottom.
+    fn handles(&self) -> [(u8, P); 8] {
+        let (l, t, r, b) = (self.x, self.y, self.x + self.w, self.y + self.h);
+        let (cx, cy) = ((l + r) / 2.0, (t + b) / 2.0);
+        [
+            (1 | 4, p(l, t)), (4, p(cx, t)), (2 | 4, p(r, t)), (2, p(r, cy)),
+            (2 | 8, p(r, b)), (8, p(cx, b)), (1 | 8, p(l, b)), (1, p(l, cy)),
+        ]
+    }
+    fn on_border(&self, q: P, tol: f32) -> bool {
+        let (l, t, r, b) = (self.x, self.y, self.x + self.w, self.y + self.h);
+        let in_x = q.x >= l - tol && q.x <= r + tol;
+        let in_y = q.y >= t - tol && q.y <= b + tol;
+        (in_y && ((q.x - l).abs() <= tol || (q.x - r).abs() <= tol))
+            || (in_x && ((q.y - t).abs() <= tol || (q.y - b).abs() <= tol))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Msg {
+    Output(OutputInfo, WlOutput),
     Tool(Tool),
     Color(Rgb),
     Size(usize),
     StepDelta(i32),
     Emoji(&'static str),
-    Press { q: P, right: bool, inv: f32 },
+    Press { q: P, right: bool },
     Move { q: P },
     Release,
     Mods(keyboard::Modifiers),
@@ -61,32 +113,43 @@ pub enum Msg {
     Delete,
     Done,
     Discard,
+    Noop,
 }
 
 enum Drag {
     None,
-    /// New arrow/line/box being drawn, or a step's pointer being pulled.
+    NewRegion { start: P, prev: Option<Region> },
+    RegionResize { mask: u8, orig: Region },
+    RegionMove { last: P },
+    /// New arrow/line/box being drawn, or a new step's pointer being pulled.
     Create { idx: usize, start: P, broken: bool },
     Point { idx: usize, i: usize },
     Corner { idx: usize, i: usize },
     StepTip { idx: usize, broken: bool },
     Resize { idx: usize, d0: f32, s0: f32 },
     Rotate { idx: usize },
-    Move { idx: usize, last: P },
+    /// `click_adds`: a click (no movement) on an already-selected arrow adds an anchor.
+    Move { idx: usize, start: P, last: P, click_adds: bool },
 }
 
-pub struct Flags {
-    pub image: export::Rgba,
-    pub config: Config,
+struct Screen {
+    image: OutputImage,
+    dim: Tiles,
+    /// Filled in when the output is announced.
+    pos: Option<(f32, f32)>,
+    surface: Option<window::Id>,
 }
 
 pub struct Editor {
     core: Core,
     cfg: Config,
-    base: Pixmap,
+    screens: Vec<Screen>,
+    region: Option<Region>,
+    /// Region crop of the desktop, and the region it was cut for.
+    base: Option<(Pixmap, Region)>,
     objs: Vec<Obj>,
     rend: Renderer,
-    view: ImageHandle,
+    view: Option<Tiles>,
     tool: Tool,
     color: Rgb,
     size: usize,
@@ -103,46 +166,56 @@ pub struct Editor {
     finished: bool,
 }
 
-pub fn run(image: export::Rgba, config: Config) {
-    let w = (image.width as f32 + 80.0).clamp(960.0, 1800.0);
-    let h = (image.height as f32 + 190.0).clamp(560.0, 1150.0);
-    let settings = Settings::default().size(Size::new(w, h));
-    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { image, config }) {
+pub struct Flags {
+    pub images: Vec<OutputImage>,
+    pub config: Config,
+}
+
+pub fn run(images: Vec<OutputImage>, config: Config) {
+    let settings = Settings::default().no_main_window(true).exit_on_close(false);
+    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, config }) {
         eprintln!("snapmark: editor failed: {e}");
     }
 }
 
-/// Image placement inside the canvas: (scale, offset x, offset y). Never upscales.
-fn fit(bounds: Size, iw: f32, ih: f32) -> (f32, f32, f32) {
-    let m = 24.0;
-    let s = ((bounds.width - 2.0 * m) / iw).min((bounds.height - 2.0 * m) / ih).clamp(0.05, 1.0);
-    ((s), (bounds.width - iw * s) / 2.0, (bounds.height - ih * s) / 2.0)
+/// Image pieces small enough to sit in the GPU atlas whole. Big images get split by
+/// the renderer itself, and some of those pieces fail to draw.
+type Tiles = Vec<(Rectangle, ImageHandle)>;
+const TILE: u32 = 1024;
+
+fn tiles(w: u32, h: u32, rgba: &[u8]) -> Tiles {
+    let mut out = Vec::new();
+    for ty in (0..h).step_by(TILE as usize) {
+        for tx in (0..w).step_by(TILE as usize) {
+            let tw = TILE.min(w - tx);
+            let th = TILE.min(h - ty);
+            let mut buf = Vec::with_capacity((tw * th * 4) as usize);
+            for y in ty..ty + th {
+                let o = ((y * w + tx) * 4) as usize;
+                buf.extend_from_slice(&rgba[o..o + (tw * 4) as usize]);
+            }
+            out.push((
+                Rectangle::new(Point::new(tx as f32, ty as f32), Size::new(tw as f32, th as f32)),
+                ImageHandle::from_rgba(tw, th, buf),
+            ));
+        }
+    }
+    out
+}
+
+fn dim_tiles(img: &OutputImage) -> Tiles {
+    let dim: Vec<u8> = img
+        .rgba
+        .chunks_exact(4)
+        .flat_map(|c| {
+            let f = |v: u8| (v as u16 * 115 / 255) as u8;
+            [f(c[0]), f(c[1]), f(c[2]), 255]
+        })
+        .collect();
+    tiles(img.width, img.height, &dim)
 }
 
 impl Editor {
-    fn iw(&self) -> f32 { self.base.width() as f32 }
-    fn ih(&self) -> f32 { self.base.height() as f32 }
-
-    fn refresh(&mut self) {
-        let before = self.editing.and_then(|i| match &self.objs[i] {
-            Obj::Text { measured, .. } => Some(*measured),
-            _ => None,
-        });
-        let mut pm = self.rend.render(&self.base, &mut self.objs, self.editing);
-        // Text being typed keeps its top-left corner still and grows right/down.
-        if let (Some(i), Some(m0)) = (self.editing, before) {
-            if let Obj::Text { center, measured, rot, .. } = &mut self.objs[i] {
-                let d = p(measured.0 - m0.0, measured.1 - m0.1).mul(0.5);
-                if d.len() > 0.01 {
-                    *center = center.add(d.rot(*rot));
-                    pm = self.rend.render(&self.base, &mut self.objs, self.editing);
-                }
-            }
-        }
-        // The composite is fully opaque, so premultiplied bytes are already straight RGBA.
-        self.view = ImageHandle::from_rgba(pm.width(), pm.height(), pm.data().to_vec());
-    }
-
     fn snapshot(&mut self) {
         self.undo.push(self.objs.clone());
         if self.undo.len() > 300 {
@@ -156,7 +229,86 @@ impl Editor {
         self.step_next = max.map_or(self.step_base, |m| m + 1);
     }
 
-    /// Ends text editing; an empty text box is removed.
+    /// Integer pixel rect actually exported for the region.
+    fn region_px(r: Region) -> (i32, i32, i32, i32) {
+        let x = r.x.round() as i32;
+        let y = r.y.round() as i32;
+        (x, y, (r.w.round() as i32).max(1), (r.h.round() as i32).max(1))
+    }
+
+    /// Copies a global-coordinate rectangle out of the frozen screens (may span several).
+    fn crop(&self, r: Region) -> Pixmap {
+        let (x, y, w, h) = Self::region_px(r);
+        let mut data = vec![0u8; (w * h * 4) as usize];
+        for px in data.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        for s in &self.screens {
+            let Some((sx, sy)) = s.pos else { continue };
+            let (sx, sy) = (sx as i32, sy as i32);
+            let (sw, sh) = (s.image.width as i32, s.image.height as i32);
+            let ix0 = x.max(sx);
+            let iy0 = y.max(sy);
+            let ix1 = (x + w).min(sx + sw);
+            let iy1 = (y + h).min(sy + sh);
+            if ix0 >= ix1 || iy0 >= iy1 {
+                continue;
+            }
+            let n = ((ix1 - ix0) * 4) as usize;
+            for gy in iy0..iy1 {
+                let src = (((gy - sy) * sw + (ix0 - sx)) * 4) as usize;
+                let dst = (((gy - y) * w + (ix0 - x)) * 4) as usize;
+                data[dst..dst + n].copy_from_slice(&s.image.rgba[src..src + n]);
+            }
+        }
+        render::pixmap_from_rgba(w as u32, h as u32, data)
+    }
+
+    /// Renders the region with its annotations (objects are global; shift to region space).
+    fn compose(&mut self, editing: Option<usize>) -> Option<Pixmap> {
+        let r = self.region?;
+        if r.w < 1.0 || r.h < 1.0 {
+            return None;
+        }
+        let stale = self.base.as_ref().is_none_or(|(_, br)| *br != r);
+        if stale {
+            self.base = Some((self.crop(r), r));
+        }
+        let (x, y, _, _) = Self::region_px(r);
+        let off = p(-x as f32, -y as f32);
+        let mut local: Vec<Obj> = self.objs.clone();
+        local.iter_mut().for_each(|o| o.translate(off));
+        let pm = self.rend.render(&self.base.as_ref().unwrap().0, &mut local, editing);
+        // Bring measured sizes back.
+        for (g, l) in self.objs.iter_mut().zip(local) {
+            if let (Obj::Text { measured: a, .. }, Obj::Text { measured: b, .. })
+            | (Obj::Emoji { measured: a, .. }, Obj::Emoji { measured: b, .. }) = (g, &l)
+            {
+                *a = *b;
+            }
+        }
+        Some(pm)
+    }
+
+    fn refresh(&mut self) {
+        let before = self.editing.and_then(|i| match &self.objs[i] {
+            Obj::Text { measured, .. } => Some(*measured),
+            _ => None,
+        });
+        let mut pm = self.compose(self.editing);
+        // Text being typed keeps its top-left corner still and grows right/down.
+        if let (Some(i), Some(m0)) = (self.editing, before) {
+            if let Obj::Text { center, measured, rot, .. } = &mut self.objs[i] {
+                let d = p(measured.0 - m0.0, measured.1 - m0.1).mul(0.5);
+                if d.len() > 0.01 {
+                    *center = center.add(d.rot(*rot));
+                    pm = self.compose(self.editing);
+                }
+            }
+        }
+        self.view = pm.map(|pm| tiles(pm.width(), pm.height(), pm.data()));
+    }
+
     fn finish_editing(&mut self) {
         if let Some(i) = self.editing.take() {
             if matches!(&self.objs[i], Obj::Text { text, .. } if text.trim().is_empty()) {
@@ -173,43 +325,56 @@ impl Editor {
         i
     }
 
-    fn press(&mut self, q: P, right: bool, inv: f32) {
-        let tol = 6.0 * inv;
-        let grab = 10.0 * inv;
+    /// Topmost arrow/line with a control point near `q`: (object, point index).
+    fn arrow_point_at(&self, q: P) -> Option<(usize, usize)> {
+        (0..self.objs.len()).rev().find_map(|oi| match &self.objs[oi] {
+            Obj::Arrow { pts, .. } => pts.iter().position(|a| a.dist(q) <= GRAB).map(|i| (oi, i)),
+            _ => None,
+        })
+    }
+
+    fn hit_obj(&self, q: P) -> Option<usize> {
+        (0..self.objs.len()).rev().find(|&i| self.objs[i].hit(q, TOL))
+    }
+
+    fn press(&mut self, q: P, right: bool) {
         let now = Instant::now();
         let double = now.duration_since(self.last_press.0) < Duration::from_millis(400)
-            && q.dist(self.last_press.1) < 6.0 * inv;
+            && q.dist(self.last_press.1) < 6.0;
         self.last_press = (now, q);
 
-        if right {
-            // Right-click a bend point to remove it.
-            if let Some(si) = self.selected {
-                if let Obj::Arrow { pts, .. } = &self.objs[si] {
-                    if let Some(i) = (1..pts.len().saturating_sub(1)).find(|&i| pts[i].dist(q) <= grab) {
-                        self.snapshot();
-                        if let Obj::Arrow { pts, .. } = &mut self.objs[si] {
-                            pts.remove(i);
-                        }
-                    }
-                }
-            }
-            return;
-        }
-
-        // Clicking away from the text being edited just finishes it.
         if let Some(ei) = self.editing {
-            if self.objs[ei].hit(q, tol) {
-                self.drag = Drag::Move { idx: ei, last: q };
+            if !right && self.objs[ei].hit(q, TOL) {
+                self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false };
                 return;
             }
             self.finish_editing();
             return;
         }
 
-        // 1. Handles of the selected object.
+        if right {
+            // Right-click an arrow/line: on a bend anchor removes it, on the shaft adds one.
+            if let Some((oi, i)) = self.arrow_point_at(q) {
+                let n = match &self.objs[oi] { Obj::Arrow { pts, .. } => pts.len(), _ => 0 };
+                if i > 0 && i + 1 < n {
+                    self.snapshot();
+                    if let Obj::Arrow { pts, .. } = &mut self.objs[oi] {
+                        pts.remove(i);
+                    }
+                    self.selected = Some(oi);
+                }
+                return;
+            }
+            if let Some(oi) = self.hit_obj(q).filter(|&i| matches!(self.objs[i], Obj::Arrow { .. })) {
+                self.add_anchor(oi, q);
+            }
+            return;
+        }
+
+        // Handles of the selected object.
         if let Some(si) = self.selected {
-            let handles = self.objs[si].handles(28.0 * inv);
-            if let Some((h, hp)) = handles.iter().rev().find(|(_, hp)| hp.dist(q) <= grab).copied() {
+            let handles = self.objs[si].handles(ROT_GAP);
+            if let Some((h, hp)) = handles.iter().rev().find(|(_, hp)| hp.dist(q) <= GRAB).copied() {
                 self.snapshot();
                 self.drag = match h {
                     Handle::Point(i) => Drag::Point { idx: si, i },
@@ -221,46 +386,65 @@ impl Editor {
                         };
                         Drag::StepTip { idx: si, broken }
                     }
-                    Handle::Resize => {
-                        let (c, s0) = match &self.objs[si] {
-                            Obj::Text { center, size, .. } | Obj::Emoji { center, size, .. } => (*center, *size),
-                            _ => return,
-                        };
-                        Drag::Resize { idx: si, d0: hp.dist(c).max(1.0), s0 }
-                    }
+                    Handle::Resize(_) => match &self.objs[si] {
+                        Obj::Text { center, size, .. } | Obj::Emoji { center, size, .. } => {
+                            Drag::Resize { idx: si, d0: hp.dist(*center).max(1.0), s0: *size }
+                        }
+                        _ => Drag::None,
+                    },
                     Handle::Rotate => Drag::Rotate { idx: si },
                 };
                 return;
             }
-            // 2. Clicking the selected arrow's shaft adds a bend point and grabs it.
-            //    Ctrl-drag moves the whole arrow instead.
-            if let Obj::Arrow { pts, .. } = &self.objs[si] {
-                if !self.mods.control() && self.objs[si].hit(q, tol) {
-                    let i = doc::bend_insert_index(pts, q);
-                    self.snapshot();
-                    if let Obj::Arrow { pts, .. } = &mut self.objs[si] {
-                        pts.insert(i, q);
-                    }
-                    self.drag = Drag::Point { idx: si, i };
-                    return;
-                }
+        }
+
+        // Any arrow's anchor (they show on hover): drag just that point.
+        if let Some((oi, i)) = self.arrow_point_at(q) {
+            self.selected = Some(oi);
+            self.snapshot();
+            self.drag = Drag::Point { idx: oi, i };
+            return;
+        }
+
+        // Region resize handles.
+        if let Some(r) = self.region {
+            if let Some((mask, _)) = r.handles().iter().find(|(_, hp)| hp.dist(q) <= GRAB) {
+                self.drag = Drag::RegionResize { mask: *mask, orig: r };
+                return;
             }
         }
 
-        // 3. Topmost object under the pointer: select and move it.
-        if let Some(i) = (0..self.objs.len()).rev().find(|&i| self.objs[i].hit(q, tol)) {
+        // Objects: select and move.
+        if let Some(i) = self.hit_obj(q) {
+            let was_selected = self.selected == Some(i);
             self.selected = Some(i);
-            let is_text = matches!(self.objs[i], Obj::Text { .. });
-            if is_text && (double || self.tool == Tool::Text) {
+            if matches!(self.objs[i], Obj::Text { .. }) && (double || self.tool == Tool::Text) {
                 self.editing = Some(i);
                 return;
             }
             self.snapshot();
-            self.drag = Drag::Move { idx: i, last: q };
+            let click_adds = was_selected && matches!(self.objs[i], Obj::Arrow { .. });
+            self.drag = Drag::Move { idx: i, start: q, last: q, click_adds };
             return;
         }
 
-        // 4. Empty space: create with the current tool.
+        // Region border: move the region.
+        if let Some(r) = self.region {
+            if r.on_border(q, 5.0) {
+                self.drag = Drag::RegionMove { last: q };
+                return;
+            }
+        }
+
+        // Outside the region (or none yet): start a new region.
+        if !self.region.is_some_and(|r| r.contains(q)) {
+            self.selected = None;
+            self.drag = Drag::NewRegion { start: q, prev: self.region };
+            self.region = Some(Region { x: q.x, y: q.y, w: 0.0, h: 0.0 });
+            return;
+        }
+
+        // Empty space inside the region: create with the current tool.
         let (color, size) = (self.color, self.size);
         match self.tool {
             Tool::Select => self.selected = None,
@@ -307,9 +491,39 @@ impl Editor {
         }
     }
 
+    fn add_anchor(&mut self, oi: usize, q: P) {
+        self.snapshot();
+        let mut new_i = None;
+        if let Obj::Arrow { pts, .. } = &mut self.objs[oi] {
+            let i = doc::bend_insert_index(pts, q);
+            pts.insert(i, q);
+            new_i = Some(i);
+        }
+        self.selected = Some(oi);
+        if let Some(i) = new_i {
+            self.drag = Drag::Point { idx: oi, i };
+        }
+    }
+
     fn drag_to(&mut self, q: P) {
         match self.drag {
             Drag::None => {}
+            Drag::NewRegion { start, .. } => self.region = Some(Region::from_pts(start, q)),
+            Drag::RegionResize { mask, orig } => {
+                let (mut l, mut t, mut r, mut b) = (orig.x, orig.y, orig.x + orig.w, orig.y + orig.h);
+                if mask & 1 != 0 { l = q.x; }
+                if mask & 2 != 0 { r = q.x; }
+                if mask & 4 != 0 { t = q.y; }
+                if mask & 8 != 0 { b = q.y; }
+                self.region = Some(Region::from_pts(p(l, t), p(r, b)));
+            }
+            Drag::RegionMove { last } => {
+                if let Some(r) = &mut self.region {
+                    r.x += q.x - last.x;
+                    r.y += q.y - last.y;
+                }
+                self.drag = Drag::RegionMove { last: q };
+            }
             Drag::Create { idx, start, broken } => match &mut self.objs[idx] {
                 Obj::Arrow { pts, .. } => *pts.last_mut().unwrap() = q,
                 Obj::Rect { center, size, .. } => (*center, *size) = doc::rect_from(start, q),
@@ -348,7 +562,6 @@ impl Editor {
                 {
                     let d = q.sub(*center);
                     let mut a = d.y.atan2(d.x) + std::f32::consts::FRAC_PI_2;
-                    // Snap to right angles within 4°.
                     let quarter = std::f32::consts::FRAC_PI_2;
                     let snapped = (a / quarter).round() * quarter;
                     if (a - snapped).abs() < 4f32.to_radians() {
@@ -357,26 +570,45 @@ impl Editor {
                     *rot = a;
                 }
             }
-            Drag::Move { idx, last } => {
+            Drag::Move { idx, start, last, click_adds } => {
                 self.objs[idx].translate(q.sub(last));
-                self.drag = Drag::Move { idx, last: q };
+                self.drag = Drag::Move { idx, start, last: q, click_adds };
             }
         }
     }
 
     fn release(&mut self) {
-        // Drop zero-size arrows/lines/boxes from a click without a drag.
-        if let Drag::Create { idx, .. } = self.drag {
-            let tiny = match &self.objs[idx] {
-                Obj::Arrow { pts, .. } => pts[0].dist(*pts.last().unwrap()) < 4.0,
-                Obj::Rect { size, .. } => size.0 < 4.0 || size.1 < 4.0,
-                _ => false,
-            };
-            if tiny {
-                self.objs.remove(idx);
-                self.undo.pop();
-                self.selected = None;
+        match self.drag {
+            Drag::NewRegion { prev, .. } => {
+                if self.region.is_some_and(|r| r.w < 6.0 || r.h < 6.0) {
+                    self.region = prev;
+                }
             }
+            Drag::Create { idx, .. } => {
+                let tiny = match &self.objs[idx] {
+                    Obj::Arrow { pts, .. } => pts[0].dist(*pts.last().unwrap()) < 4.0,
+                    Obj::Rect { size, .. } => size.0 < 4.0 || size.1 < 4.0,
+                    _ => false,
+                };
+                if tiny {
+                    self.objs.remove(idx);
+                    self.undo.pop();
+                    self.selected = None;
+                }
+            }
+            Drag::Move { idx, start, last, click_adds } => {
+                if start.dist(last) < 3.0 {
+                    // Nothing moved: drop the snapshot.
+                    self.undo.pop();
+                    if click_adds {
+                        self.drag = Drag::None;
+                        self.add_anchor(idx, start);
+                        self.drag = Drag::None;
+                        return;
+                    }
+                }
+            }
+            _ => {}
         }
         self.drag = Drag::None;
     }
@@ -420,7 +652,14 @@ impl Editor {
             Key::Character("c") if ctrl => return self.update_msg(Msg::Done),
             Key::Named(Named::Enter) => return self.update_msg(Msg::Done),
             Key::Named(Named::Delete) | Key::Named(Named::Backspace) => return self.update_msg(Msg::Delete),
-            Key::Named(Named::Escape) => self.selected = None,
+            Key::Named(Named::Escape) => {
+                // Esc backs out one level: selection, then the whole capture.
+                if self.selected.is_some() {
+                    self.selected = None;
+                } else {
+                    return self.update_msg(Msg::Discard);
+                }
+            }
             Key::Character("[") => return self.update_msg(Msg::StepDelta(-1)),
             Key::Character("]") => return self.update_msg(Msg::StepDelta(1)),
             Key::Character(c) if !ctrl => {
@@ -443,7 +682,7 @@ impl Editor {
         }
         self.finished = true;
         self.finish_editing();
-        let pm = self.rend.render(&self.base, &mut self.objs, None);
+        let Some(pm) = self.compose(None) else { return };
         let img = export::Rgba { width: pm.width(), height: pm.height(), data: render::rgba_from_pixmap(&pm) };
         let sh = &self.cfg.shadow;
         let out = if sh.enabled {
@@ -468,7 +707,7 @@ impl Editor {
         // entry back in clipboard history (same as the old flameshot-copy "both").
         if let Some(path) = &saved {
             export::copy_text(&path.display().to_string());
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(300));
         }
         if let Err(e) = export::copy_to_clipboard(&png) {
             eprintln!("snapmark: clipboard failed: {e}");
@@ -478,13 +717,45 @@ impl Editor {
         }
     }
 
+    fn add_surface(&mut self, info: OutputInfo, output: WlOutput) -> Task<Msg> {
+        let Some(name) = info.name.clone() else { return Task::none() };
+        let Some(s) = self.screens.iter_mut().find(|s| s.image.name == name) else {
+            return Task::none();
+        };
+        let (lx, ly) = info.logical_position.unwrap_or((0, 0));
+        s.pos = Some((lx as f32, ly as f32));
+        self.base = None;
+        self.refresh();
+        let Some(s) = self.screens.iter_mut().find(|s| s.image.name == name) else {
+            return Task::none();
+        };
+        if s.surface.is_some() {
+            return Task::none();
+        }
+        let id = window::Id::unique();
+        s.surface = Some(id);
+        get_layer_surface(SctkLayerSurfaceSettings {
+            id,
+            layer: Layer::Overlay,
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            output: IcedOutput::Output(output),
+            namespace: "snapmark".into(),
+            size: Some((None, None)),
+            exclusive_zone: -1,
+            size_limits: Limits::NONE.min_width(1.0).min_height(1.0).max_width(100_000.0).max_height(100_000.0),
+            ..Default::default()
+        })
+    }
+
     fn update_msg(&mut self, msg: Msg) -> Task<Msg> {
         let mut changed = true;
         match msg {
+            Msg::Output(info, output) => return self.add_surface(info, output),
+            Msg::Noop => changed = false,
             Msg::Tool(t) => {
                 self.finish_editing();
                 self.tool = t;
-                changed = true;
             }
             Msg::Color(c) => {
                 self.color = c;
@@ -526,7 +797,7 @@ impl Editor {
                 self.tool = Tool::Emoji;
                 changed = false;
             }
-            Msg::Press { q, right, inv } => self.press(q, right, inv),
+            Msg::Press { q, right } => self.press(q, right),
             Msg::Move { q } => {
                 if matches!(self.drag, Drag::None) {
                     changed = false;
@@ -534,19 +805,19 @@ impl Editor {
                     self.drag_to(q);
                 }
             }
-            Msg::Mods(m) => {
-                self.mods = m;
-                changed = false;
-            }
             Msg::Release => {
                 changed = !matches!(self.drag, Drag::None);
                 self.release();
             }
-            Msg::Key { key, mods, text } => return {
+            Msg::Mods(m) => {
+                self.mods = m;
+                changed = false;
+            }
+            Msg::Key { key, mods, text } => {
                 let t = self.key(key, mods, text);
                 self.refresh();
-                t
-            },
+                return t;
+            }
             Msg::Undo => {
                 if let Some(prev) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.objs, prev));
@@ -572,6 +843,9 @@ impl Editor {
                 }
             }
             Msg::Done => {
+                if self.region.is_none() {
+                    return Task::none();
+                }
                 self.finish();
                 return cosmic::iced::exit();
             }
@@ -586,77 +860,123 @@ impl Editor {
         Task::none()
     }
 
+    fn btn<'a>(label: &'a str, msg: Msg, on: bool) -> Element<'a, Msg> {
+        let b = widget::button::text(label).on_press(msg);
+        if on { b.class(cosmic::theme::Button::Suggested).into() } else { b.into() }
+    }
+
     fn toolbar(&self) -> Element<'_, Msg> {
-        let mut items: Vec<Element<Msg>> = Vec::new();
+        let mut row = widget::Row::new().spacing(4).align_y(cosmic::iced::Alignment::Center);
         for (t, label, _) in TOOLS {
-            let b = widget::button::text(label).on_press(Msg::Tool(t));
-            items.push(if self.tool == t {
-                b.class(cosmic::theme::Button::Suggested).into()
-            } else {
-                b.into()
-            });
+            row = row.push(Self::btn(label, Msg::Tool(t), self.tool == t));
         }
-        items.push(widget::Space::new().width(12).into());
+        row = row.push(widget::Space::new().width(8));
         for c in PALETTE {
             let sel = c == self.color;
-            let swatch = widget::container(widget::Space::new().width(20).height(20)).class(
+            let swatch = widget::container(widget::Space::new().width(18).height(18)).class(
                 cosmic::theme::Container::custom(move |theme| icontainer::Style {
                     background: Some(Color::from_rgb8(c.0, c.1, c.2).into()),
                     border: Border {
-                        radius: 10.0.into(),
+                        radius: 9.0.into(),
                         width: if sel { 3.0 } else { 1.0 },
-                        color: if sel {
-                            theme.cosmic().accent_color().into()
-                        } else {
-                            Color::from_rgba8(128, 128, 128, 0.6)
-                        },
+                        color: if sel { theme.cosmic().accent_color().into() } else { Color::from_rgba8(128, 128, 128, 0.7) },
                     },
                     ..Default::default()
                 }),
             );
-            items.push(
-                widget::button::custom(swatch)
-                    .padding(3)
-                    .class(cosmic::theme::Button::Text)
-                    .on_press(Msg::Color(c))
-                    .into(),
+            row = row.push(
+                widget::button::custom(swatch).padding(3).class(cosmic::theme::Button::Text).on_press(Msg::Color(c)),
             );
         }
-        items.push(widget::Space::new().width(12).into());
-        for (i, l) in ["S", "M", "L"].iter().enumerate() {
-            let b = widget::button::text(*l).on_press(Msg::Size(i));
-            items.push(if self.size == i { b.class(cosmic::theme::Button::Suggested).into() } else { b.into() });
+        row = row.push(widget::Space::new().width(8));
+        for (i, l) in ["S", "M", "L"].into_iter().enumerate() {
+            row = row.push(Self::btn(l, Msg::Size(i), self.size == i));
         }
-        items.push(widget::Space::new().width(12).into());
+        row = row.push(widget::Space::new().width(8));
         let step_label = match self.selected.map(|i| &self.objs[i]) {
             Some(Obj::Step { n, .. }) => format!("Step {n}"),
-            _ => format!("Next step {}", self.step_next),
+            _ => format!("Next {}", self.step_next),
         };
-        items.push(widget::button::text("−").on_press(Msg::StepDelta(-1)).into());
-        items.push(widget::text::body(step_label).into());
-        items.push(widget::button::text("+").on_press(Msg::StepDelta(1)).into());
-        items.push(widget::Space::new().width(12).into());
-        items.push(widget::button::text("↶ Undo").on_press(Msg::Undo).into());
-        items.push(widget::button::text("↷ Redo").on_press(Msg::Redo).into());
+        row = row
+            .push(widget::button::text("−").on_press(Msg::StepDelta(-1)))
+            .push(widget::text::body(step_label))
+            .push(widget::button::text("+").on_press(Msg::StepDelta(1)))
+            .push(widget::Space::new().width(8))
+            .push(widget::button::text("↶").on_press(Msg::Undo))
+            .push(widget::button::text("↷").on_press(Msg::Redo))
+            .push(widget::Space::new().width(8))
+            .push(widget::button::destructive("✕").on_press(Msg::Discard))
+            .push(widget::button::suggested("✓ Done").on_press(Msg::Done));
 
-        let mut col = widget::Column::new().spacing(6).push(
-            widget::flex_row(items).spacing(6),
-        );
+        let mut col = widget::Column::new().spacing(6).push(row);
         if self.tool == Tool::Emoji {
             let em: Vec<Element<Msg>> = EMOJI
                 .iter()
                 .map(|e| {
                     let b = widget::button::text(*e).on_press(Msg::Emoji(e));
-                    if *e == self.emoji {
-                        b.class(cosmic::theme::Button::Suggested).into()
-                    } else {
-                        b.class(cosmic::theme::Button::Text).into()
-                    }
+                    if *e == self.emoji { b.class(cosmic::theme::Button::Suggested).into() } else { b.class(cosmic::theme::Button::Text).into() }
                 })
                 .collect();
-            col = col.push(widget::flex_row(em).spacing(2));
+            col = col.push(widget::container(widget::flex_row(em).spacing(2)).width(Length::Fixed(BAR_W - 24.0)));
         }
-        widget::container(col).padding([6, 12]).into()
+        let card = widget::container(col).padding([6, 10]).class(Self::card_style());
+        // Swallow clicks on the card's background so they don't reach the canvas.
+        widget::mouse_area(card).on_press(Msg::Noop).into()
+    }
+
+    fn card_style() -> cosmic::theme::Container<'static> {
+        cosmic::theme::Container::custom(|theme| icontainer::Style {
+            background: Some(Color::from(theme.cosmic().bg_color()).into()),
+            border: Border { radius: 12.0.into(), width: 1.0, color: Color::from_rgba8(255, 255, 255, 0.12) },
+            shadow: cosmic::iced::Shadow {
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+                offset: cosmic::iced::Vector::new(0.0, 4.0),
+                blur_radius: 16.0,
+            },
+            ..Default::default()
+        })
+    }
+
+    /// Index of the screen that shows the toolbar: the one under the region's
+    /// bottom-centre, else the one with the most of the region on it.
+    fn toolbar_screen(&self, r: Region) -> Option<usize> {
+        let a = p(r.x + r.w / 2.0, r.y + r.h);
+        let inside = |s: &Screen| {
+            s.pos.is_some_and(|(sx, sy)| {
+                a.x >= sx && a.x < sx + s.image.width as f32 && a.y >= sy - 1.0 && a.y <= sy + s.image.height as f32
+            })
+        };
+        if let Some(i) = self.screens.iter().position(inside) {
+            return Some(i);
+        }
+        let overlap = |s: &Screen| -> f32 {
+            let Some((sx, sy)) = s.pos else { return 0.0 };
+            let w = (r.x + r.w).min(sx + s.image.width as f32) - r.x.max(sx);
+            let h = (r.y + r.h).min(sy + s.image.height as f32) - r.y.max(sy);
+            w.max(0.0) * h.max(0.0)
+        };
+        (0..self.screens.len()).max_by(|&i, &j| overlap(&self.screens[i]).total_cmp(&overlap(&self.screens[j])))
+    }
+
+    /// Where the toolbar goes on screen `si` (local coords), if on this screen at all.
+    fn toolbar_pos(&self, si: usize) -> Option<Point> {
+        let r = self.region?;
+        if matches!(self.drag, Drag::NewRegion { .. }) || self.toolbar_screen(r) != Some(si) {
+            return None;
+        }
+        let s = &self.screens[si];
+        let (sx, sy) = s.pos?;
+        let (sw, sh) = (s.image.width as f32, s.image.height as f32);
+        let h = BAR_H + if self.tool == Tool::Emoji { EMOJI_ROWS_H } else { 0.0 };
+        let x = (r.x + r.w / 2.0 - sx - BAR_W / 2.0).clamp(8.0, (sw - BAR_W - 8.0).max(8.0));
+        let mut y = r.y + r.h - sy + 12.0;
+        if y + h > sh - 8.0 {
+            y = r.y - sy - h - 12.0;
+        }
+        if y < 8.0 {
+            y = (r.y + r.h - sy - h - 12.0).clamp(8.0, (sh - h - 8.0).max(8.0));
+        }
+        Some(Point::new(x, y))
     }
 }
 
@@ -670,15 +990,20 @@ impl cosmic::Application for Editor {
     fn core_mut(&mut self) -> &mut Core { &mut self.core }
 
     fn init(core: Core, flags: Flags) -> (Self, Task<Msg>) {
-        let img = flags.image;
-        let base = render::pixmap_from_rgba(img.width, img.height, img.data);
-        let mut ed = Editor {
+        let screens = flags
+            .images
+            .into_iter()
+            .map(|image| Screen { dim: dim_tiles(&image), image, pos: None, surface: None })
+            .collect();
+        let ed = Editor {
             core,
             cfg: flags.config,
-            view: ImageHandle::from_rgba(1, 1, vec![0, 0, 0, 0]),
-            base,
+            screens,
+            region: None,
+            base: None,
             objs: Vec::new(),
             rend: Renderer::new(),
+            view: None,
             tool: Tool::Arrow,
             color: PALETTE[0],
             size: 1,
@@ -694,21 +1019,34 @@ impl cosmic::Application for Editor {
             mods: keyboard::Modifiers::default(),
             finished: false,
         };
-        ed.refresh();
-        let title = ed.title_task("Snapmark".into());
-        (ed, title)
+        let mut ed = ed;
+        // Debug/demo: SNAPMARK_DEBUG_REGION="x,y,w,h" starts with a region and samples.
+        if let Some(v) = std::env::var("SNAPMARK_DEBUG_REGION").ok() {
+            let n: Vec<f32> = v.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+            if n.len() == 4 {
+                let (x, y, w, h) = (n[0], n[1], n[2], n[3]);
+                ed.region = Some(Region { x, y, w, h });
+                ed.objs.push(Obj::Arrow { pts: vec![p(x + 40.0, y + 60.0), p(x + 180.0, y + 20.0), p(x + 320.0, y + 120.0)], color: PALETTE[0], width: 5.0, head: true });
+                ed.objs.push(Obj::Rect { center: p(x + w - 140.0, y + 90.0), size: (180.0, 90.0), rot: 0.2, color: PALETTE[4], width: 5.0, cross: false });
+                ed.objs.push(Obj::Text { center: p(x + 160.0, y + h - 60.0), text: "Rotated text".into(), size: 22.0, rot: -0.15, color: PALETTE[2], measured: (0.0, 0.0) });
+                ed.selected = Some(2);
+            }
+        }
+        (ed, Task::none())
     }
 
-    fn header_end(&self) -> Vec<Element<'_, Msg>> {
-        vec![
-            widget::button::destructive("Discard").on_press(Msg::Discard).into(),
-            widget::button::suggested("Done — save & copy").on_press(Msg::Done).into(),
-        ]
-    }
-
-    fn on_close_requested(&self, _id: cosmic::iced::window::Id) -> Option<Msg> {
-        // Closing the window keeps the screenshot: same as Done.
-        Some(Msg::Done)
+    fn subscription(&self) -> Subscription<Msg> {
+        cosmic::iced::event::listen_with(|e, _, _| match e {
+            cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Output(
+                wayland::OutputEvent::Created(Some(info)),
+                output,
+            ))) => Some(Msg::Output(info, output)),
+            cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Output(
+                wayland::OutputEvent::InfoUpdate(info),
+                output,
+            ))) => Some(Msg::Output(info, output)),
+            _ => None,
+        })
     }
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
@@ -716,31 +1054,84 @@ impl cosmic::Application for Editor {
     }
 
     fn view(&self) -> Element<'_, Msg> {
-        let canvas = widget::canvas(View { ed: self }).width(Length::Fill).height(Length::Fill);
-        widget::Column::new().push(self.toolbar()).push(canvas).into()
+        widget::Space::new().into()
     }
-}
 
-impl Editor {
-    fn title_task(&mut self, title: String) -> Task<Msg> {
-        use cosmic::ApplicationExt;
-        self.set_header_title(title.clone());
-        match self.core.main_window_id() {
-            Some(id) => self.set_window_title(title, id),
-            None => Task::none(),
+    fn view_window(&self, id: window::Id) -> Element<'_, Msg> {
+        let Some(si) = self.screens.iter().position(|s| s.surface == Some(id)) else {
+            return widget::Space::new().into();
+        };
+        // Images and shapes on separate layers: within one layer the renderer paints
+        // shapes before images, which would hide every handle under the screenshot.
+        let images = widget::canvas(Images { ed: self, si }).width(Length::Fill).height(Length::Fill);
+        let overlay = widget::canvas(View { ed: self, si }).width(Length::Fill).height(Length::Fill);
+        let mut layers: Vec<Element<Msg>> = vec![images.into(), overlay.into()];
+        if let Some(pos) = self.toolbar_pos(si) {
+            layers.push(cosmic::iced::widget::pin(self.toolbar()).position(pos).width(Length::Fill).height(Length::Fill).into());
+        } else if self.region.is_none() {
+            let hint = widget::mouse_area(
+                widget::container(widget::text::body("Drag to select a region  ·  Esc to cancel"))
+                    .padding([8, 14])
+                    .class(Self::card_style()),
+            )
+            .on_press(Msg::Noop);
+            let w = self.screens[si].image.width as f32;
+            layers.push(
+                cosmic::iced::widget::pin(hint).position(Point::new(w / 2.0 - 160.0, 24.0))
+                    .width(Length::Fill).height(Length::Fill).into(),
+            );
         }
+        cosmic::iced::widget::stack(layers).into()
     }
 }
 
 struct View<'a> {
     ed: &'a Editor,
+    si: usize,
 }
 
 impl View<'_> {
-    fn to_img(&self, bounds: Rectangle, pt: Point) -> (P, f32) {
-        let (s, ox, oy) = fit(bounds.size(), self.ed.iw(), self.ed.ih());
-        (p((pt.x - bounds.x - ox) / s, (pt.y - bounds.y - oy) / s), 1.0 / s)
+    fn origin(&self) -> (f32, f32) {
+        self.ed.screens[self.si].pos.unwrap_or((0.0, 0.0))
     }
+    fn to_global(&self, bounds: Rectangle, pt: Point) -> P {
+        let (ox, oy) = self.origin();
+        p(pt.x - bounds.x + ox, pt.y - bounds.y + oy)
+    }
+}
+
+struct Images<'a> {
+    ed: &'a Editor,
+    si: usize,
+}
+
+impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for Images<'_> {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &cosmic::Renderer, _: &cosmic::Theme, bounds: Rectangle,
+        _: mouse::Cursor) -> Vec<Geometry<cosmic::Renderer>> {
+        let ed = self.ed;
+        let s = &ed.screens[self.si];
+        let (ox, oy) = s.pos.unwrap_or((0.0, 0.0));
+        let mut frame = Frame::new(renderer, bounds.size());
+        for (r, h) in &s.dim {
+            frame.draw_image(*r, h);
+        }
+        if let (Some(r), Some(view)) = (ed.region, &ed.view) {
+            let (x, y, _, _) = Editor::region_px(r);
+            let (lx, ly) = (x as f32 - ox, y as f32 - oy);
+            for (t, h) in view {
+                frame.draw_image(Rectangle::new(Point::new(t.x + lx, t.y + ly), t.size()), h);
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+fn handle_dot(frame: &mut Frame<cosmic::Renderer>, at: Point, r: f32, accent: Color) {
+    let c = Path::circle(at, r);
+    frame.fill(&c, Color::WHITE);
+    frame.stroke(&c, Stroke::default().with_color(accent).with_width(2.0));
 }
 
 impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
@@ -751,30 +1142,27 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(b)) => {
                 let pos = cursor.position_over(bounds)?;
-                let (q, inv) = self.to_img(bounds, pos);
                 let right = match b {
                     mouse::Button::Left => false,
                     mouse::Button::Right => true,
                     _ => return None,
                 };
-                Some(canvas::Action::publish(Msg::Press { q, right, inv }).and_capture())
+                Some(canvas::Action::publish(Msg::Press { q: self.to_global(bounds, pos), right }).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if matches!(self.ed.drag, Drag::None) {
-                    return None;
+                    // Hover feedback (anchor dots, cursor) is drawn here, so just redraw.
+                    return Some(canvas::Action::request_redraw());
                 }
-                let (q, _) = self.to_img(bounds, *position);
-                Some(canvas::Action::publish(Msg::Move { q }).and_capture())
+                Some(canvas::Action::publish(Msg::Move { q: self.to_global(bounds, *position) }).and_capture())
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+            Event::Mouse(mouse::Event::ButtonReleased(_)) => {
                 if matches!(self.ed.drag, Drag::None) {
                     return None;
                 }
                 Some(canvas::Action::publish(Msg::Release).and_capture())
             }
-            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
-                Some(canvas::Action::publish(Msg::Mods(*m)))
-            }
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(canvas::Action::publish(Msg::Mods(*m))),
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, text, .. }) => {
                 Some(canvas::Action::publish(Msg::Key {
                     key: key.clone(),
@@ -787,55 +1175,69 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
     }
 
     fn draw(&self, _: &(), renderer: &cosmic::Renderer, theme: &cosmic::Theme, bounds: Rectangle,
-        _: mouse::Cursor) -> Vec<Geometry<cosmic::Renderer>> {
+        cursor: mouse::Cursor) -> Vec<Geometry<cosmic::Renderer>> {
         let ed = self.ed;
+        let (ox, oy) = self.origin();
         let mut frame = Frame::new(renderer, bounds.size());
-        let (s, ox, oy) = fit(bounds.size(), ed.iw(), ed.ih());
-        let (w, h) = (ed.iw() * s, ed.ih() * s);
-        // Soft backdrop shadow so the image edge reads against the window.
-        for k in 1..=6 {
-            let k = k as f32;
-            frame.fill_rectangle(
-                Point::new(ox - k + 1.0, oy - k + 3.0),
-                Size::new(w + 2.0 * k - 2.0, h + 2.0 * k - 2.0),
-                Color::from_rgba(0.0, 0.0, 0.0, 0.05),
+        let accent: Color = theme.cosmic().accent_color().into();
+        let to_l = |q: P| Point::new(q.x - ox, q.y - oy);
+
+        if let Some(r) = ed.region {
+            let (x, y, w, h) = Editor::region_px(r);
+            let tl = to_l(p(x as f32, y as f32));
+            frame.stroke(
+                &Path::rectangle(tl, Size::new(w as f32, h as f32)),
+                Stroke::default().with_color(accent).with_width(1.5),
             );
+            for (_, hp) in r.handles() {
+                let c = to_l(hp);
+                let sq = Path::rectangle(Point::new(c.x - 4.5, c.y - 4.5), Size::new(9.0, 9.0));
+                frame.fill(&sq, Color::WHITE);
+                frame.stroke(&sq, Stroke::default().with_color(accent).with_width(1.5));
+            }
+            frame.fill_text(canvas::Text {
+                content: format!("{w} × {h}"),
+                position: Point::new(tl.x, tl.y - 22.0),
+                color: Color::WHITE,
+                size: 13.0.into(),
+                ..Default::default()
+            });
         }
-        frame.draw_image(Rectangle::new(Point::new(ox, oy), Size::new(w, h)), &ed.view);
+
+        // Anchor dots on the arrow/line under the pointer (screen-only, never exported).
+        if let Some(pos) = cursor.position_over(bounds) {
+            let q = self.to_global(bounds, pos);
+            let hovered = ed.arrow_point_at(q).map(|(oi, _)| oi).or_else(|| ed.hit_obj(q));
+            if let Some(oi) = hovered.filter(|&oi| Some(oi) != ed.selected) {
+                if let Obj::Arrow { pts, .. } = &ed.objs[oi] {
+                    for a in pts {
+                        handle_dot(&mut frame, to_l(*a), 4.5, accent);
+                    }
+                }
+            }
+        }
 
         if let Some(si) = ed.selected {
-            let accent: Color = theme.cosmic().accent_color().into();
-            let to_s = |q: P| Point::new(ox + q.x * s, oy + q.y * s);
             let o = &ed.objs[si];
             if let Some((c, m, r)) = doc::box_of(o) {
                 let k = doc::box_corners(c, m, r);
                 let outline = Path::new(|b| {
-                    b.move_to(to_s(k[0]));
+                    b.move_to(to_l(k[0]));
                     for q in &k[1..] {
-                        b.line_to(to_s(*q));
+                        b.line_to(to_l(*q));
                     }
                     b.close();
                 });
                 frame.stroke(&outline, Stroke::default().with_color(accent).with_width(1.0));
                 let top = k[0].add(k[1]).mul(0.5);
-                let rh = doc::rotate_handle_pos(c, m, r, 28.0 / s);
-                frame.stroke(
-                    &Path::line(to_s(top), to_s(rh)),
-                    Stroke::default().with_color(accent).with_width(1.0),
-                );
+                let rh = doc::rotate_handle_pos(c, m, r, ROT_GAP);
+                frame.stroke(&Path::line(to_l(top), to_l(rh)), Stroke::default().with_color(accent).with_width(1.0));
             }
-            for (hk, q) in o.handles(28.0 / s) {
-                let center = to_s(q);
-                let rad = if matches!(hk, Handle::Point(i) if i > 0 && matches!(o, Obj::Arrow { pts, .. } if i < pts.len() - 1)) {
-                    5.0
-                } else {
-                    6.5
-                };
-                let c = Path::circle(center, rad);
-                frame.fill(&c, Color::WHITE);
-                frame.stroke(&c, Stroke::default().with_color(accent).with_width(2.0));
+            for (hk, q) in o.handles(ROT_GAP) {
+                let bend = matches!((hk, o), (Handle::Point(i), Obj::Arrow { pts, .. }) if i > 0 && i + 1 < pts.len());
+                handle_dot(&mut frame, to_l(q), if bend { 5.0 } else { 6.5 }, accent);
                 if hk == Handle::Rotate {
-                    frame.fill(&Path::circle(center, 2.0), accent);
+                    frame.fill(&Path::circle(to_l(q), 2.0), accent);
                 }
             }
         }
@@ -848,18 +1250,35 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         if !matches!(ed.drag, Drag::None) {
             return mouse::Interaction::Grabbing;
         }
-        let (q, inv) = self.to_img(bounds, pos);
+        let q = self.to_global(bounds, pos);
         if let Some(si) = ed.selected {
-            if ed.objs[si].handles(28.0 * inv).iter().any(|(_, hp)| hp.dist(q) <= 10.0 * inv) {
+            if ed.objs[si].handles(ROT_GAP).iter().any(|(_, hp)| hp.dist(q) <= GRAB) {
                 return mouse::Interaction::Grab;
             }
         }
-        if ed.objs.iter().any(|o| o.hit(q, 6.0 * inv)) {
+        if ed.arrow_point_at(q).is_some() {
+            return mouse::Interaction::Grab;
+        }
+        if let Some(r) = ed.region {
+            if let Some((mask, _)) = r.handles().iter().find(|(_, hp)| hp.dist(q) <= GRAB) {
+                return match *mask {
+                    5 | 10 => mouse::Interaction::ResizingDiagonallyDown,
+                    6 | 9 => mouse::Interaction::ResizingDiagonallyUp,
+                    1 | 2 => mouse::Interaction::ResizingHorizontally,
+                    _ => mouse::Interaction::ResizingVertically,
+                };
+            }
+        }
+        if ed.hit_obj(q).is_some() {
             return mouse::Interaction::Pointer;
         }
-        match ed.tool {
-            Tool::Select => mouse::Interaction::default(),
-            Tool::Text => mouse::Interaction::Text,
+        match ed.region {
+            Some(r) if r.on_border(q, 5.0) => mouse::Interaction::Move,
+            Some(r) if r.contains(q) => match ed.tool {
+                Tool::Select => mouse::Interaction::default(),
+                Tool::Text => mouse::Interaction::Text,
+                _ => mouse::Interaction::Crosshair,
+            },
             _ => mouse::Interaction::Crosshair,
         }
     }

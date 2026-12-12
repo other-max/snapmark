@@ -71,8 +71,8 @@ pub enum Handle {
     /// Rect corner: 0=tl, 1=tr, 2=br, 3=bl (in the box's own rotated frame).
     Corner(usize),
     StepTip,
-    /// Text/emoji resize corner (bottom-right of the rotated box).
-    Resize,
+    /// Text/emoji resize corner 0..4 (tl, tr, br, bl of the rotated box); scales about the centre.
+    Resize(usize),
     Rotate,
 }
 
@@ -194,7 +194,9 @@ impl Obj {
             Obj::Text { .. } | Obj::Emoji { .. } => {
                 let (c, m, r) = box_of(self).unwrap();
                 let k = box_corners(c, m, r);
-                vec![(Handle::Resize, k[2]), (Handle::Rotate, rotate_handle_pos(c, m, r, gap))]
+                let mut v: Vec<_> = (0..4).map(|i| (Handle::Resize(i), k[i])).collect();
+                v.push((Handle::Rotate, rotate_handle_pos(c, m, r, gap)));
+                v
             }
         }
     }

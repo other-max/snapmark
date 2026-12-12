@@ -1,7 +1,6 @@
 //! snapmark: region screenshot → annotate → save + copy (with drop shadow).
 //!
 //! `snapmark`                 capture a region, then annotate
-//! `snapmark --edit FILE.png` annotate an existing image (no capture)
 //! `snapmark --render-test OUT.png`  draw one of every annotation onto a test card
 
 mod capture;
@@ -10,30 +9,6 @@ mod doc;
 mod editor;
 mod export;
 mod render;
-mod select;
-
-fn load_png(path: &str) -> Result<export::Rgba, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut dec = png::Decoder::new(std::io::BufReader::new(file));
-    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = dec.read_info().map_err(|e| e.to_string())?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("png too big")?];
-    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
-    let px = &buf[..info.buffer_size()];
-    let data: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => px.chunks_exact(4).flat_map(|c| {
-            // Flatten any transparency onto white; the editor works on opaque images.
-            let a = c[3] as u32;
-            let f = |v: u8| ((v as u32 * a + 255 * (255 - a)) / 255) as u8;
-            [f(c[0]), f(c[1]), f(c[2]), 255]
-        }).collect(),
-        png::ColorType::Rgb => px.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-        png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::GrayscaleAlpha => px.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], 255]).collect(),
-        other => return Err(format!("unsupported png colour type {other:?}")),
-    };
-    Ok(export::Rgba { width: info.width, height: info.height, data })
-}
 
 fn render_test(out: &str) {
     use doc::{p, Obj, PALETTE};
@@ -75,16 +50,10 @@ fn main() {
     let config = config::Config::load();
     match args.get(1).map(String::as_str) {
         Some("--render-test") => render_test(args.get(2).map_or("render-test.png", |s| s)),
-        Some("--edit") => match args.get(2).map(|f| load_png(f)) {
-            Some(Ok(img)) => editor::run(img, config),
-            Some(Err(e)) => eprintln!("snapmark: {e}"),
-            None => eprintln!("usage: snapmark --edit FILE.png"),
-        },
         Some(other) => eprintln!("snapmark: unknown argument {other}"),
-        None => {
-            if let Some(region) = select::run() {
-                editor::run(region, config);
-            }
-        }
+        None => match capture::capture_all() {
+            Ok(images) => editor::run(images, config),
+            Err(e) => eprintln!("snapmark: capture failed: {e}"),
+        },
     }
 }
