@@ -22,26 +22,62 @@ fn render_test(out: &str) {
     }
     let base = render::pixmap_from_rgba(w, h, data);
     let mut objs = vec![
-        Obj::Arrow { pts: vec![p(60.0, 80.0), p(200.0, 40.0), p(330.0, 140.0)], color: PALETTE[0], width: 5.0, head: true },
-        Obj::Arrow { pts: vec![p(60.0, 200.0), p(330.0, 230.0)], color: PALETTE[4], width: 3.0, head: true },
-        Obj::Arrow { pts: vec![p(60.0, 300.0), p(160.0, 260.0), p(240.0, 340.0), p(330.0, 290.0)], color: PALETTE[3], width: 5.0, head: false },
+        Obj::Arrow { pts: vec![p(60.0, 80.0), p(200.0, 40.0), p(330.0, 140.0)], color: PALETTE[0], width: 5.0, head: true, from: None },
+        Obj::Arrow { pts: vec![p(60.0, 200.0), p(330.0, 230.0)], color: PALETTE[4], width: 3.0, head: true, from: None },
+        Obj::Arrow { pts: vec![p(60.0, 300.0), p(160.0, 260.0), p(240.0, 340.0), p(330.0, 290.0)], color: PALETTE[3], width: 5.0, head: false, from: None },
         Obj::Rect { center: p(520.0, 110.0), size: (180.0, 100.0), rot: 0.0, color: PALETTE[0], width: 5.0, cross: false },
         Obj::Rect { center: p(760.0, 120.0), size: (150.0, 90.0), rot: 0.3, color: PALETTE[6], width: 5.0, cross: true },
         Obj::Step { n: 1, center: p(470.0, 300.0), tip: p(470.0 - 27.0, 300.0 + 36.0), color: PALETTE[0], r: 17.0 },
         Obj::Step { n: 2, center: p(560.0, 300.0), tip: p(650.0, 380.0), color: PALETTE[4], r: 17.0 },
         Obj::Step { n: 12, center: p(470.0, 430.0), tip: p(520.0, 430.0), color: PALETTE[2], r: 23.0 },
-        Obj::Text { center: p(220.0, 430.0), text: "Click here to\nsubmit the form".into(), size: 22.0, rot: 0.0, color: PALETTE[0], measured: (0.0, 0.0) },
-        Obj::Text { center: p(760.0, 300.0), text: "Rotated note".into(), size: 18.0, rot: -0.25, color: PALETTE[2], measured: (0.0, 0.0) },
+        Obj::Text { center: p(220.0, 430.0), text: "Click here to\nsubmit the form".into(), size: 22.0, rot: 0.0, color: PALETTE[0], measured: (0.0, 0.0), tid: 1 },
+        Obj::Text { center: p(760.0, 300.0), text: "Rotated note".into(), size: 18.0, rot: -0.25, color: PALETTE[2], measured: (0.0, 0.0), tid: 2 },
+        Obj::Arrow { pts: vec![p(0.0, 0.0), p(330.0, 380.0), p(380.0, 300.0)], color: PALETTE[0], width: 5.0, head: true, from: Some(1) },
         Obj::Emoji { center: p(640.0, 450.0), ch: "✅".into(), size: 56.0, rot: 0.0, measured: (0.0, 0.0) },
         Obj::Emoji { center: p(760.0, 440.0), ch: "🔥".into(), size: 84.0, rot: 0.4, measured: (0.0, 0.0) },
     ];
     let mut r = render::Renderer::new();
+    r.render(&base, &mut objs, None); // measure text
+    doc::resolve_attachments(&mut objs);
     let pm = r.render(&base, &mut objs, None);
     let img = export::Rgba { width: w, height: h, data: render::rgba_from_pixmap(&pm) };
     let sh = config::ShadowCfg::default();
     let img = export::with_drop_shadow(&img, &export::Shadow { radius: sh.radius, offset: (0, sh.offset_y), opacity: sh.opacity });
     std::fs::write(out, export::encode_png(&img)).expect("write");
     println!("{out}");
+}
+
+/// Runs after the overlay has closed: shadow, PNG, save, clipboard, notification.
+fn save_and_copy(img: export::Rgba, config: &config::Config) {
+    let sh = &config.shadow;
+    let out = if sh.enabled {
+        export::with_drop_shadow(&img, &export::Shadow { radius: sh.radius, offset: (0, sh.offset_y), opacity: sh.opacity })
+    } else {
+        img
+    };
+    let png = export::encode_png(&out);
+    let saved = match export::save(&png, &config.save_dir()) {
+        Ok(path) => {
+            println!("{}", path.display());
+            Some(path)
+        }
+        Err(e) => {
+            eprintln!("snapmark: save failed: {e}");
+            None
+        }
+    };
+    // Path first, then the image: Ctrl+V pastes the image and the path sits one entry
+    // back in clipboard history (same as the old flameshot-copy "both").
+    if let Some(path) = &saved {
+        export::copy_text(&path.display().to_string());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    if let Err(e) = export::copy_to_clipboard(&png) {
+        eprintln!("snapmark: clipboard failed: {e}");
+    }
+    if let Some(path) = &saved {
+        export::notify(path);
+    }
 }
 
 fn main() {
@@ -52,7 +88,11 @@ fn main() {
         Some("--render-test") => render_test(args.get(2).map_or("render-test.png", |s| s)),
         Some(other) => eprintln!("snapmark: unknown argument {other}"),
         None => match capture::capture_all() {
-            Ok(images) => editor::run(images, config),
+            Ok(images) => {
+                if let Some(img) = editor::run(images) {
+                    save_and_copy(img, &config);
+                }
+            }
             Err(e) => eprintln!("snapmark: capture failed: {e}"),
         },
     }

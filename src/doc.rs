@@ -49,17 +49,20 @@ pub const PALETTE: [Rgb; 8] = [
     Rgb(0xFF, 0xFF, 0xFF), // white
 ];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Obj {
     /// Polyline of control points the curve passes through: [tail, bends…, head].
     /// `head: false` makes it a plain line.
-    Arrow { pts: Vec<P>, color: Rgb, width: f32, head: bool },
+    /// `from`: the `tid` of a text box the tail is attached to; the tail then sits on
+    /// that box's nearest edge midpoint and follows it.
+    Arrow { pts: Vec<P>, color: Rgb, width: f32, head: bool, from: Option<u32> },
     /// Rotatable rectangle. `cross` draws both diagonals (an X-box).
     Rect { center: P, size: (f32, f32), rot: f32, color: Rgb, width: f32, cross: bool },
     /// Numbered marker with a pointer whose tip is at `tip`.
     Step { n: u32, center: P, tip: P, color: Rgb, r: f32 },
     /// Text on a filled background. `center` is the box centre; `size` is font px.
-    Text { center: P, text: String, size: f32, rot: f32, color: Rgb, measured: (f32, f32) },
+    /// `tid`: stable id, so arrows can stay attached across undo/delete.
+    Text { center: P, text: String, size: f32, rot: f32, color: Rgb, measured: (f32, f32), tid: u32 },
     Emoji { center: P, ch: String, size: f32, rot: f32, measured: (f32, f32) },
 }
 
@@ -181,8 +184,10 @@ impl Obj {
     /// Handles shown when selected, in image coords. `gap` is the rotate-handle offset.
     pub fn handles(&self, gap: f32) -> Vec<(Handle, P)> {
         match self {
-            Obj::Arrow { pts, .. } => {
-                pts.iter().enumerate().map(|(i, q)| (Handle::Point(i), *q)).collect()
+            Obj::Arrow { pts, from, .. } => {
+                // An attached tail isn't draggable: it belongs to the text box.
+                let skip = usize::from(from.is_some());
+                pts.iter().enumerate().skip(skip).map(|(i, q)| (Handle::Point(i), *q)).collect()
             }
             Obj::Rect { center, size, rot, .. } => {
                 let k = box_corners(*center, *size, *rot);
@@ -253,10 +258,53 @@ pub fn rect_from(a: P, b: P) -> (P, (f32, f32)) {
     (a.add(b).mul(0.5), ((b.x - a.x).abs(), (b.y - a.y).abs()))
 }
 
-/// Dragging corner `i` of a rotated box to `q`, keeping the opposite corner fixed.
-pub fn drag_corner(center: P, size: (f32, f32), rot: f32, i: usize, q: P) -> (P, (f32, f32)) {
-    let k = box_corners(center, size, rot);
-    let o = k[(i + 2) % 4];
+/// The corner opposite corner `i`; it stays put while `i` is dragged.
+pub fn opposite_corner(center: P, size: (f32, f32), rot: f32, i: usize) -> P {
+    box_corners(center, size, rot)[(i + 2) % 4]
+}
+
+/// Box spanned by the fixed corner `o` and the dragged point `q`, in the box's rotated frame.
+pub fn box_from_corners(o: P, q: P, rot: f32) -> (P, (f32, f32)) {
     let d = q.sub(o).rot(-rot);
     (o.add(q.sub(o).mul(0.5)), (d.x.abs().max(4.0), d.y.abs().max(4.0)))
+}
+
+/// Midpoint of the text box edge nearest `toward`, nudged 3 px outward.
+pub fn text_edge_anchor(center: P, measured: (f32, f32), rot: f32, toward: P) -> P {
+    let k = box_corners(center, measured, rot);
+    (0..4)
+        .map(|i| {
+            let m = k[i].add(k[(i + 1) % 4]).mul(0.5);
+            m.add(m.sub(center).norm().mul(3.0))
+        })
+        .min_by(|a, b| a.dist(toward).total_cmp(&b.dist(toward)))
+        .unwrap_or(center)
+}
+
+/// Snaps attached arrow tails onto their text boxes. A tail whose box is gone detaches
+/// in place. Returns whether anything moved.
+pub fn resolve_attachments(objs: &mut [Obj]) -> bool {
+    let boxes: Vec<(u32, P, (f32, f32), f32)> = objs
+        .iter()
+        .filter_map(|o| match o {
+            Obj::Text { tid, center, measured, rot, .. } => Some((*tid, *center, *measured, *rot)),
+            _ => None,
+        })
+        .collect();
+    let mut changed = false;
+    for o in objs.iter_mut() {
+        if let Obj::Arrow { pts, from: from @ Some(_), .. } = o {
+            match boxes.iter().find(|b| Some(b.0) == *from) {
+                Some(&(_, c, m, r)) if pts.len() >= 2 => {
+                    let a = text_edge_anchor(c, m, r, pts[1]);
+                    if a.dist(pts[0]) > 0.01 {
+                        pts[0] = a;
+                        changed = true;
+                    }
+                }
+                _ => *from = None,
+            }
+        }
+    }
+    changed
 }

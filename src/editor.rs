@@ -26,7 +26,6 @@ use cosmic::{Core, Element};
 use tiny_skia::Pixmap;
 
 use crate::capture::OutputImage;
-use crate::config::Config;
 use crate::doc::{self, p, Handle, Obj, Rgb, P, PALETTE};
 use crate::export;
 use crate::render::{self, Renderer};
@@ -124,10 +123,12 @@ enum Drag {
     /// New arrow/line/box being drawn, or a new step's pointer being pulled.
     Create { idx: usize, start: P, broken: bool },
     Point { idx: usize, i: usize },
-    Corner { idx: usize, i: usize },
+    Corner { idx: usize, fixed: P },
     StepTip { idx: usize, broken: bool },
     Resize { idx: usize, d0: f32, s0: f32 },
     Rotate { idx: usize },
+    /// Double-click held on a text box: becomes an attached arrow once it moves.
+    PullFrom { text: usize, start: P },
     /// `click_adds`: a click (no movement) on an already-selected arrow adds an anchor.
     Move { idx: usize, start: P, last: P, click_adds: bool },
 }
@@ -142,7 +143,7 @@ struct Screen {
 
 pub struct Editor {
     core: Core,
-    cfg: Config,
+    outcome: Outcome,
     screens: Vec<Screen>,
     region: Option<Region>,
     /// Region crop of the desktop, and the region it was cut for.
@@ -165,19 +166,27 @@ pub struct Editor {
     redo: Vec<Vec<Obj>>,
     last_press: (Instant, P),
     mods: keyboard::Modifiers,
+    next_tid: u32,
     finished: bool,
 }
 
+/// The finished composite, handed back to `main` so saving and copying happen after the
+/// overlay is gone (no frozen screen, and wl-copy isn't fighting our keyboard grab).
+pub type Outcome = std::sync::Arc<std::sync::Mutex<Option<export::Rgba>>>;
+
 pub struct Flags {
     pub images: Vec<OutputImage>,
-    pub config: Config,
+    pub outcome: Outcome,
 }
 
-pub fn run(images: Vec<OutputImage>, config: Config) {
+/// Runs the overlay; returns the annotated region, or None if cancelled.
+pub fn run(images: Vec<OutputImage>) -> Option<export::Rgba> {
+    let outcome: Outcome = Default::default();
     let settings = Settings::default().no_main_window(true).exit_on_close(false);
-    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, config }) {
+    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, outcome: outcome.clone() }) {
         eprintln!("snapmark: editor failed: {e}");
     }
+    outcome.lock().ok()?.take()
 }
 
 /// Images are drawn as tiles. Each tile must stay under the renderer's 2 MB limit for
@@ -273,10 +282,8 @@ impl Editor {
     /// Copies a global-coordinate rectangle out of the frozen screens (may span several).
     fn crop(&self, r: Region) -> Pixmap {
         let (x, y, w, h) = Self::region_px(r);
+        // Area no monitor covers stays transparent (premultiplied zero).
         let mut data = vec![0u8; (w * h * 4) as usize];
-        for px in data.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
         for s in &self.screens {
             let Some((sx, sy)) = s.pos else { continue };
             let (sx, sy) = (sx as i32, sy as i32);
@@ -310,6 +317,7 @@ impl Editor {
         }
         let (x, y, _, _) = Self::region_px(r);
         let off = p(-x as f32, -y as f32);
+        doc::resolve_attachments(&mut self.objs);
         let mut local: Vec<Obj> = self.objs.clone();
         local.iter_mut().for_each(|o| o.translate(off));
         let pm = self.rend.render(&self.base.as_ref().unwrap().0, &mut local, editing);
@@ -320,6 +328,12 @@ impl Editor {
             {
                 *a = *b;
             }
+        }
+        // A text box that just changed size moves its arrows' tails: draw once more.
+        if doc::resolve_attachments(&mut self.objs) {
+            let mut local: Vec<Obj> = self.objs.clone();
+            local.iter_mut().for_each(|o| o.translate(off));
+            return Some(self.rend.render(&self.base.as_ref().unwrap().0, &mut local, editing));
         }
         Some(pm)
     }
@@ -359,7 +373,17 @@ impl Editor {
             if matches!(&self.objs[i], Obj::Text { text, .. } if text.trim().is_empty()) {
                 self.objs.remove(i);
                 self.selected = None;
+                self.drag = Drag::None;
             }
+            self.drop_noop_undo();
+        }
+    }
+
+    /// Drops the newest undo step if it records no change (a click that moved nothing,
+    /// a text box that ended up empty, editing that changed nothing).
+    fn drop_noop_undo(&mut self) {
+        if self.undo.last() == Some(&self.objs) {
+            self.undo.pop();
         }
     }
 
@@ -372,13 +396,49 @@ impl Editor {
 
     /// Topmost arrow/line with a control point near `q`: (object, point index).
     fn arrow_point_at(&self, q: P) -> Option<(usize, usize)> {
+        if !self.near_region(q) {
+            return None;
+        }
         (0..self.objs.len()).rev().find_map(|oi| match &self.objs[oi] {
-            Obj::Arrow { pts, .. } => pts.iter().position(|a| a.dist(q) <= GRAB).map(|i| (oi, i)),
+            Obj::Arrow { pts, from, .. } => pts
+                .iter()
+                .enumerate()
+                .skip(usize::from(from.is_some()))
+                .find(|(_, a)| a.dist(q) <= GRAB)
+                .map(|(i, _)| (oi, i)),
             _ => None,
         })
     }
 
+    /// Annotations outside the region are invisible, so they can't be picked there.
+    fn near_region(&self, q: P) -> bool {
+        self.region.is_some_and(|r| {
+            q.x >= r.x - GRAB && q.y >= r.y - GRAB && q.x <= r.x + r.w + GRAB && q.y <= r.y + r.h + GRAB
+        })
+    }
+
+    /// Bounding box of all monitors: (left, top, right, bottom).
+    fn desktop(&self) -> (f32, f32, f32, f32) {
+        let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for s in &self.screens {
+            if let Some((x, y)) = s.pos {
+                b = (b.0.min(x), b.1.min(y), b.2.max(x + s.image.width as f32), b.3.max(y + s.image.height as f32));
+            }
+        }
+        b
+    }
+
+    fn hovered_arrow(&self, q: P) -> Option<usize> {
+        self.arrow_point_at(q)
+            .map(|(oi, _)| oi)
+            .or_else(|| self.hit_obj(q))
+            .filter(|&oi| matches!(self.objs[oi], Obj::Arrow { .. }))
+    }
+
     fn hit_obj(&self, q: P) -> Option<usize> {
+        if !self.near_region(q) {
+            return None;
+        }
         (0..self.objs.len()).rev().find(|&i| self.objs[i].hit(q, TOL))
     }
 
@@ -423,7 +483,12 @@ impl Editor {
                 self.snapshot();
                 self.drag = match h {
                     Handle::Point(i) => Drag::Point { idx: si, i },
-                    Handle::Corner(i) => Drag::Corner { idx: si, i },
+                    Handle::Corner(i) => match &self.objs[si] {
+                        Obj::Rect { center, size, rot, .. } => {
+                            Drag::Corner { idx: si, fixed: doc::opposite_corner(*center, *size, *rot, i) }
+                        }
+                        _ => Drag::None,
+                    },
                     Handle::StepTip => {
                         let broken = match &self.objs[si] {
                             Obj::Step { center, tip, r, .. } => tip.dist(*center) > doc::step_default_len(*r) + 1.0,
@@ -463,7 +528,13 @@ impl Editor {
         if let Some(i) = self.hit_obj(q) {
             let was_selected = self.selected == Some(i);
             self.selected = Some(i);
-            if matches!(self.objs[i], Obj::Text { .. }) && (double || self.tool == Tool::Text) {
+            if matches!(self.objs[i], Obj::Text { .. }) && double {
+                // Double-click: drag pulls an arrow out of the box, a plain double-click edits.
+                self.drag = Drag::PullFrom { text: i, start: q };
+                return;
+            }
+            if matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text {
+                self.snapshot();
                 self.editing = Some(i);
                 return;
             }
@@ -496,7 +567,7 @@ impl Editor {
             Tool::Arrow | Tool::Line => {
                 self.snapshot();
                 let idx = self.new_obj(Obj::Arrow {
-                    pts: vec![q, q], color, width: STROKE[size], head: self.tool == Tool::Arrow,
+                    pts: vec![q, q], color, width: STROKE[size], head: self.tool == Tool::Arrow, from: None,
                 });
                 self.drag = Drag::Create { idx, start: q, broken: false };
             }
@@ -519,9 +590,11 @@ impl Editor {
             }
             Tool::Text => {
                 self.snapshot();
+                let tid = self.next_tid;
+                self.next_tid += 1;
                 let i = self.new_obj(Obj::Text {
                     center: q, text: String::new(), size: TEXT_PX[size], rot: 0.0, color,
-                    measured: (0.0, 0.0),
+                    measured: (0.0, 0.0), tid,
                 });
                 self.editing = Some(i);
             }
@@ -554,18 +627,35 @@ impl Editor {
         match self.drag {
             Drag::None => {}
             Drag::NewRegion { start, .. } => self.region = Some(Region::from_pts(start, q)),
+            Drag::PullFrom { text, start } => {
+                if q.dist(start) < 4.0 {
+                    return;
+                }
+                let Obj::Text { tid, center, measured, rot, color, .. } = &self.objs[text] else { return };
+                let tail = doc::text_edge_anchor(*center, *measured, *rot, q);
+                let (tid, color) = (*tid, *color);
+                self.snapshot();
+                let idx = self.new_obj(Obj::Arrow {
+                    pts: vec![tail, q], color, width: STROKE[self.size], head: true, from: Some(tid),
+                });
+                self.drag = Drag::Create { idx, start: q, broken: false };
+            }
             Drag::RegionResize { mask, orig } => {
                 let (mut l, mut t, mut r, mut b) = (orig.x, orig.y, orig.x + orig.w, orig.y + orig.h);
                 if mask & 1 != 0 { l = q.x; }
                 if mask & 2 != 0 { r = q.x; }
                 if mask & 4 != 0 { t = q.y; }
                 if mask & 8 != 0 { b = q.y; }
-                self.region = Some(Region::from_pts(p(l, t), p(r, b)));
+                let mut nr = Region::from_pts(p(l, t), p(r, b));
+                nr.w = nr.w.max(8.0);
+                nr.h = nr.h.max(8.0);
+                self.region = Some(nr);
             }
             Drag::RegionMove { last } => {
+                let desk = self.desktop();
                 if let Some(r) = &mut self.region {
-                    r.x += q.x - last.x;
-                    r.y += q.y - last.y;
+                    r.x = (r.x + q.x - last.x).clamp(desk.0, (desk.2 - r.w).max(desk.0));
+                    r.y = (r.y + q.y - last.y).clamp(desk.1, (desk.3 - r.h).max(desk.1));
                 }
                 self.drag = Drag::RegionMove { last: q };
             }
@@ -584,9 +674,9 @@ impl Editor {
                     pts[i] = q;
                 }
             }
-            Drag::Corner { idx, i } => {
+            Drag::Corner { idx, fixed } => {
                 if let Obj::Rect { center, size, rot, .. } = &mut self.objs[idx] {
-                    (*center, *size) = doc::drag_corner(*center, *size, *rot, i, q);
+                    (*center, *size) = doc::box_from_corners(fixed, q, *rot);
                 }
             }
             Drag::StepTip { idx, broken } => {
@@ -624,6 +714,13 @@ impl Editor {
 
     fn release(&mut self) {
         match self.drag {
+            Drag::PullFrom { text, .. } => {
+                // No pull: it was a plain double-click, so edit the text.
+                self.snapshot();
+                self.editing = Some(text);
+                self.drag = Drag::None;
+                return;
+            }
             Drag::NewRegion { prev, .. } => {
                 if self.region.is_some_and(|r| r.w < 6.0 || r.h < 6.0) {
                     self.region = prev;
@@ -642,20 +739,23 @@ impl Editor {
                 }
             }
             Drag::Move { idx, start, last, click_adds } => {
-                if start.dist(last) < 3.0 {
-                    // Nothing moved: drop the snapshot.
-                    self.undo.pop();
-                    if click_adds {
-                        self.drag = Drag::None;
-                        self.add_anchor(idx, start);
-                        self.drag = Drag::None;
-                        return;
+                if click_adds && start.dist(last) < 3.0 {
+                    // Undo the sub-pixel wiggle, then add the anchor as its own step.
+                    if let Some(prev) = self.undo.pop() {
+                        self.objs = prev;
                     }
+                    self.drag = Drag::None;
+                    self.add_anchor(idx, start);
+                    self.drag = Drag::None;
+                    return;
                 }
             }
             _ => {}
         }
         self.drag = Drag::None;
+        if self.editing.is_none() {
+            self.drop_noop_undo();
+        }
     }
 
     fn apply_to_selected(&mut self, f: impl FnOnce(&mut Obj)) {
@@ -729,36 +829,8 @@ impl Editor {
         self.finish_editing();
         let Some(pm) = self.compose(None) else { return };
         let img = export::Rgba { width: pm.width(), height: pm.height(), data: render::rgba_from_pixmap(&pm) };
-        let sh = &self.cfg.shadow;
-        let out = if sh.enabled {
-            export::with_drop_shadow(&img, &export::Shadow {
-                radius: sh.radius, offset: (0, sh.offset_y), opacity: sh.opacity,
-            })
-        } else {
-            img
-        };
-        let png = export::encode_png(&out);
-        let saved = match export::save(&png, &self.cfg.save_dir()) {
-            Ok(path) => {
-                println!("{}", path.display());
-                Some(path)
-            }
-            Err(e) => {
-                eprintln!("snapmark: save failed: {e}");
-                None
-            }
-        };
-        // Path first, then the image: Ctrl+V pastes the image and the path sits one
-        // entry back in clipboard history (same as the old flameshot-copy "both").
-        if let Some(path) = &saved {
-            export::copy_text(&path.display().to_string());
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        if let Err(e) = export::copy_to_clipboard(&png) {
-            eprintln!("snapmark: clipboard failed: {e}");
-        }
-        if let Some(path) = &saved {
-            export::notify(path);
+        if let Ok(mut slot) = self.outcome.lock() {
+            *slot = Some(img);
         }
     }
 
@@ -863,6 +935,7 @@ impl Editor {
                 self.refresh();
                 return t;
             }
+            Msg::Undo | Msg::Redo | Msg::Delete if !matches!(self.drag, Drag::None) => changed = false,
             Msg::Undo => {
                 if let Some(prev) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.objs, prev));
@@ -888,7 +961,7 @@ impl Editor {
                 }
             }
             Msg::Done => {
-                if self.region.is_none() {
+                if !self.region.is_some_and(|r| r.w >= 1.0 && r.h >= 1.0) {
                     return Task::none();
                 }
                 self.finish();
@@ -1042,7 +1115,7 @@ impl cosmic::Application for Editor {
             .collect();
         let ed = Editor {
             core,
-            cfg: flags.config,
+            outcome: flags.outcome,
             screens,
             region: None,
             base: None,
@@ -1063,6 +1136,7 @@ impl cosmic::Application for Editor {
             redo: Vec::new(),
             last_press: (Instant::now() - Duration::from_secs(10), p(-99.0, -99.0)),
             mods: keyboard::Modifiers::default(),
+            next_tid: 0,
             finished: false,
         };
         let mut ed = ed;
@@ -1072,9 +1146,10 @@ impl cosmic::Application for Editor {
             if n.len() == 4 {
                 let (x, y, w, h) = (n[0], n[1], n[2], n[3]);
                 ed.region = Some(Region { x, y, w, h });
-                ed.objs.push(Obj::Arrow { pts: vec![p(x + 40.0, y + 60.0), p(x + 180.0, y + 20.0), p(x + 320.0, y + 120.0)], color: PALETTE[0], width: 5.0, head: true });
+                ed.objs.push(Obj::Arrow { pts: vec![p(x + 40.0, y + 60.0), p(x + 180.0, y + 20.0), p(x + 320.0, y + 120.0)], color: PALETTE[0], width: 5.0, head: true, from: None });
                 ed.objs.push(Obj::Rect { center: p(x + w - 140.0, y + 90.0), size: (180.0, 90.0), rot: 0.2, color: PALETTE[4], width: 5.0, cross: false });
-                ed.objs.push(Obj::Text { center: p(x + 160.0, y + h - 60.0), text: "Rotated text".into(), size: 22.0, rot: -0.15, color: PALETTE[2], measured: (0.0, 0.0) });
+                ed.objs.push(Obj::Text { center: p(x + 160.0, y + h - 60.0), text: "Rotated text".into(), size: 22.0, rot: -0.15, color: PALETTE[2], measured: (0.0, 0.0), tid: 0 });
+                ed.next_tid = 1;
                 ed.selected = Some(2);
             }
         }
@@ -1181,9 +1256,10 @@ fn handle_dot(frame: &mut Frame<cosmic::Renderer>, at: Point, r: f32, accent: Co
 }
 
 impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
-    type State = ();
+    /// The arrow currently showing hover anchors.
+    type State = Option<usize>;
 
-    fn update(&self, _: &mut (), event: &Event, bounds: Rectangle, cursor: mouse::Cursor)
+    fn update(&self, state: &mut Option<usize>, event: &Event, bounds: Rectangle, cursor: mouse::Cursor)
         -> Option<canvas::Action<Msg>> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(b)) => {
@@ -1197,8 +1273,15 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if matches!(self.ed.drag, Drag::None) {
-                    // Hover feedback (anchor dots, cursor) is drawn here, so just redraw.
-                    return Some(canvas::Action::request_redraw());
+                    // Hover feedback (anchor dots) is drawn here: redraw only when the
+                    // hovered arrow changes.
+                    let q = self.to_global(bounds, *position);
+                    let h = self.ed.hovered_arrow(q);
+                    if h != *state {
+                        *state = h;
+                        return Some(canvas::Action::request_redraw());
+                    }
+                    return None;
                 }
                 Some(canvas::Action::publish(Msg::Move { q: self.to_global(bounds, *position) }).and_capture())
             }
@@ -1220,7 +1303,7 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         }
     }
 
-    fn draw(&self, _: &(), renderer: &cosmic::Renderer, theme: &cosmic::Theme, bounds: Rectangle,
+    fn draw(&self, _: &Option<usize>, renderer: &cosmic::Renderer, theme: &cosmic::Theme, bounds: Rectangle,
         cursor: mouse::Cursor) -> Vec<Geometry<cosmic::Renderer>> {
         let ed = self.ed;
         let (ox, oy) = self.origin();
@@ -1253,8 +1336,7 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         // Anchor dots on the arrow/line under the pointer (screen-only, never exported).
         if let Some(pos) = cursor.position_over(bounds) {
             let q = self.to_global(bounds, pos);
-            let hovered = ed.arrow_point_at(q).map(|(oi, _)| oi).or_else(|| ed.hit_obj(q));
-            if let Some(oi) = hovered.filter(|&oi| Some(oi) != ed.selected) {
+            if let Some(oi) = ed.hovered_arrow(q).filter(|&oi| Some(oi) != ed.selected) {
                 if let Obj::Arrow { pts, .. } = &ed.objs[oi] {
                     for a in pts {
                         handle_dot(&mut frame, to_l(*a), 4.5, accent);
@@ -1290,7 +1372,7 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         vec![frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(&self, _: &Option<usize>, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         let Some(pos) = cursor.position_over(bounds) else { return mouse::Interaction::default() };
         let ed = self.ed;
         if !matches!(ed.drag, Drag::None) {

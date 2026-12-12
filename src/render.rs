@@ -179,7 +179,15 @@ impl Renderer {
     }
 
     fn blit_centered(dst: &mut Pixmap, src: &Pixmap, center: P, rot: f32) {
-        let t = Transform::from_translate(-(src.width() as f32) / 2.0, -(src.height() as f32) / 2.0)
+        let (hw, hh) = (src.width() as f32 / 2.0, src.height() as f32 / 2.0);
+        if rot.abs() < 1e-4 {
+            // Unrotated: land on whole pixels and copy 1:1, so text stays sharp.
+            let x = (center.x - hw).round() as i32;
+            let y = (center.y - hh).round() as i32;
+            dst.draw_pixmap(x, y, src.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            return;
+        }
+        let t = Transform::from_translate(-hw, -hh)
             .post_rotate(rot.to_degrees())
             .post_translate(center.x, center.y);
         let pp = PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
@@ -202,7 +210,7 @@ impl Renderer {
     fn draw_obj(&mut self, pm: &mut Pixmap, o: &mut Obj, caret: bool) {
         let id = Transform::identity();
         match o {
-            Obj::Arrow { pts, color, width, head } => {
+            Obj::Arrow { pts, color, width, head, .. } => {
                 let curve = doc::spline(pts);
                 if curve.len() < 2 {
                     return;
@@ -273,7 +281,7 @@ impl Renderer {
                 let label = self.label_pixmap(&n.to_string(), *r * 1.15, color.contrast());
                 Self::blit_centered(pm, &label, *center, 0.0);
             }
-            Obj::Text { center, text, size, rot, color, measured } => {
+            Obj::Text { center, text, size, rot, color, measured, .. } => {
                 let t = self.text_pixmap(text, *size, *color, caret);
                 *measured = (t.width() as f32, t.height() as f32);
                 Self::blit_centered(pm, &t, *center, *rot);
