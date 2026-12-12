@@ -8,6 +8,7 @@ mod config;
 mod doc;
 mod editor;
 mod export;
+mod icons;
 mod render;
 
 fn render_test(out: &str) {

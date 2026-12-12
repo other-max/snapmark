@@ -16,6 +16,7 @@ Use it day to day and collect rough edges; nothing is queued.
 - 2026-12-11: No full-screen capture mode at all; region only (Max).
 - 2026-12-11: Annotate in place on the frozen overlay with a resizable region, not in a separate window (Max).
 - 2026-12-11: Both COSMIC shortcuts Super+Ctrl+Alt+Shift+S and +A run ~/.local/bin/snapmark; the old file is at ~/.config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom.bak-2026-12-11-snapmark (Max).
+- 2026-12-12: Step tool hotkey is I for "incrementor" (Max).
 - 2026-12-12: Public repo on other-max, MIT license, commits authored with the GitHub no-reply address (Max).
 
 ## Notes for the next session
@@ -25,6 +26,10 @@ Use it day to day and collect rough edges; nothing is queued.
 - `snapmark --render-test out.png` renders every annotation type; `SNAPMARK_DEBUG_REGION=x,y,w,h snapmark` opens with a preset region and samples. ydotool on this machine cannot hold buttons, so drags must be tested by hand.
 
 ## Session log
+### 2026-12-12: Icon toolbar and tool hotkeys (master)
+- Tool buttons, undo/redo, step number, and discard are now symbolic SVG icons (src/icons.rs) with tooltips showing name and key.
+- Tool keys: V, A, L, B, X, I (step incrementor, was S), T, E; active tool highlighted.
+
 ### 2026-12-12: Build snapmark from scratch (master)
 - Capture spike, then libcosmic editor, then rebuilt as an in-place layer-shell overlay editor.
 - Tools: bendable arrows and lines, boxes, X-boxes, sticky-pointer step markers, text fields, emoji, arrows attached to text boxes; rotate and resize handles.

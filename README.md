@@ -14,6 +14,7 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 - **Step markers**: auto-numbered; the pointer sticks at a default length until you pull past it. `−`/`+` or `[`/`]` change the number.
 - **Text** on a coloured field: 4-corner resize, rotate. Double-click and drag a text box to pull out an arrow whose tail stays attached to the box.
 - **Emoji** pack: 4-corner resize, rotate; S/M/L snap back to presets.
+- Icon toolbar with tooltips. Tool keys: **V** select, **A** arrow, **L** line, **B** box, **X** X-box, **I** step incrementor, **T** text, **E** emoji.
 - Colours (keys 1–8), S/M/L sizes, undo/redo (Ctrl+Z / Ctrl+Shift+Z), Delete.
 - **Enter** or **Ctrl+C**: save + copy. **Esc**: deselect, then cancel.
 

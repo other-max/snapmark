@@ -33,16 +33,37 @@ use crate::render::{self, Renderer};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tool { Select, Arrow, Line, Rect, XBox, Step, Text, Emoji }
 
+/// (tool, name for the tooltip, hotkey).
 const TOOLS: [(Tool, &str, &str); 8] = [
-    (Tool::Select, "↖ Select", "v"),
-    (Tool::Arrow, "➚ Arrow", "a"),
-    (Tool::Line, "╱ Line", "l"),
-    (Tool::Rect, "▭ Box", "b"),
-    (Tool::XBox, "☒ X-box", "x"),
-    (Tool::Step, "① Step", "s"),
-    (Tool::Text, "T Text", "t"),
-    (Tool::Emoji, "☺ Emoji", "e"),
+    (Tool::Select, "Select", "v"),
+    (Tool::Arrow, "Arrow", "a"),
+    (Tool::Line, "Line", "l"),
+    (Tool::Rect, "Box", "b"),
+    (Tool::XBox, "X-box", "x"),
+    (Tool::Step, "Step incrementor", "i"),
+    (Tool::Text, "Text", "t"),
+    (Tool::Emoji, "Emoji", "e"),
 ];
+
+fn tool_icon(t: Tool) -> cosmic::widget::icon::Handle {
+    match t {
+        Tool::Select => crate::icons::select(),
+        Tool::Arrow => crate::icons::arrow(),
+        Tool::Line => crate::icons::line(),
+        Tool::Rect => crate::icons::rect(),
+        Tool::XBox => crate::icons::xbox(),
+        Tool::Step => crate::icons::step(),
+        Tool::Text => crate::icons::text(),
+        Tool::Emoji => crate::icons::emoji(),
+    }
+}
+
+/// An icon button with a tooltip below it.
+fn icon_btn<'a>(icon: cosmic::widget::icon::Handle, tip: String, msg: Msg, on: bool) -> Element<'a, Msg> {
+    let b = widget::button::icon(icon).on_press(msg);
+    let b = if on { b.class(cosmic::theme::Button::Suggested) } else { b };
+    widget::tooltip(b, widget::text::body(tip), widget::tooltip::Position::Bottom).into()
+}
 
 const EMOJI: &[&str] = &[
     "✅", "❌", "⚠️", "❗", "❓", "⭐", "🔥", "💡", "👀", "🎯", "📌", "🚫", "👉", "👈", "👆",
@@ -62,7 +83,7 @@ const TOL: f32 = 6.0;
 const GRAB: f32 = 9.0;
 const ROT_GAP: f32 = 28.0;
 /// Rough toolbar footprint, for placing it next to the region.
-const BAR_W: f32 = 1240.0;
+const BAR_W: f32 = 940.0;
 const BAR_H: f32 = 52.0;
 const EMOJI_ROWS_H: f32 = 96.0;
 
@@ -985,8 +1006,9 @@ impl Editor {
 
     fn toolbar(&self) -> Element<'_, Msg> {
         let mut row = widget::Row::new().spacing(4).align_y(cosmic::iced::Alignment::Center);
-        for (t, label, _) in TOOLS {
-            row = row.push(Self::btn(label, Msg::Tool(t), self.tool == t));
+        for (t, name, key) in TOOLS {
+            let tip = format!("{name}  ({})", key.to_uppercase());
+            row = row.push(icon_btn(tool_icon(t), tip, Msg::Tool(t), self.tool == t));
         }
         row = row.push(widget::Space::new().width(8));
         for c in PALETTE {
@@ -1002,9 +1024,12 @@ impl Editor {
                     ..Default::default()
                 }),
             );
-            row = row.push(
+            let n = PALETTE.iter().position(|x| *x == c).unwrap_or(0) + 1;
+            row = row.push(widget::tooltip(
                 widget::button::custom(swatch).padding(3).class(cosmic::theme::Button::Text).on_press(Msg::Color(c)),
-            );
+                widget::text::body(format!("Colour  ({n})")),
+                widget::tooltip::Position::Bottom,
+            ));
         }
         row = row.push(widget::Space::new().width(8));
         for (i, l) in ["S", "M", "L"].into_iter().enumerate() {
@@ -1016,15 +1041,19 @@ impl Editor {
             _ => format!("Next {}", self.step_next),
         };
         row = row
-            .push(widget::button::text("−").on_press(Msg::StepDelta(-1)))
+            .push(icon_btn(crate::icons::minus(), "Lower step number  ([)".into(), Msg::StepDelta(-1), false))
             .push(widget::text::body(step_label))
-            .push(widget::button::text("+").on_press(Msg::StepDelta(1)))
+            .push(icon_btn(crate::icons::plus(), "Raise step number  (])".into(), Msg::StepDelta(1), false))
             .push(widget::Space::new().width(8))
-            .push(widget::button::text("↶").on_press(Msg::Undo))
-            .push(widget::button::text("↷").on_press(Msg::Redo))
+            .push(icon_btn(crate::icons::undo(), "Undo  (Ctrl+Z)".into(), Msg::Undo, false))
+            .push(icon_btn(crate::icons::redo(), "Redo  (Ctrl+Shift+Z)".into(), Msg::Redo, false))
             .push(widget::Space::new().width(8))
-            .push(widget::button::destructive("✕").on_press(Msg::Discard))
-            .push(widget::button::suggested("✓ Done").on_press(Msg::Done));
+            .push(icon_btn(crate::icons::close(), "Discard  (Esc)".into(), Msg::Discard, false))
+            .push(widget::tooltip(
+                widget::button::suggested("Done").on_press(Msg::Done),
+                widget::text::body("Save and copy  (Enter)"),
+                widget::tooltip::Position::Bottom,
+            ));
 
         let mut col = widget::Column::new().spacing(6).push(row);
         if self.tool == Tool::Emoji {
