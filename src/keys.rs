@@ -114,7 +114,8 @@ const MODIFIER_CODES: [Code; 5] = [Code::ShiftLeft, Code::ShiftRight, Code::Cont
 /// libcosmic's Wayland backend takes 8 off key numbers that smithay-client-toolkit has
 /// already given without the X11 offset, so every key arrives 8 evdev numbers low: V reads
 /// as `;`, A as U, and Shift as G. The modifier keys say which case we're in (their
-/// logical name is never wrong), so if libcosmic gets fixed this stops correcting by itself.
+/// logical name is never wrong), and so do Space, Enter, Tab, Backspace and Escape, so if
+/// libcosmic gets fixed this stops correcting at the first such key.
 #[derive(Clone, Debug)]
 pub struct PhysicalFix {
     low_by_8: bool,
@@ -129,14 +130,26 @@ impl Default for PhysicalFix {
 
 impl PhysicalFix {
     pub fn apply(&mut self, key: &Key, k: Physical) -> Physical {
-        let Physical::Code(c) = k else { return k };
-        if matches!(key, Key::Named(Named::Shift | Named::Control | Named::Alt)) {
-            if MODIFIER_CODES.contains(&c) {
-                self.low_by_8 = false;
-            } else if up8(c).is_some_and(|u| MODIFIER_CODES.contains(&u)) {
-                self.low_by_8 = true;
+        // Keys whose name says where they are on any layout.
+        let truth: &[Code] = match key {
+            Key::Named(Named::Shift | Named::Control | Named::Alt) => &MODIFIER_CODES,
+            Key::Character(s) if s.as_str() == " " => &[Code::Space],
+            Key::Named(Named::Enter) => &[Code::Enter],
+            Key::Named(Named::Tab) => &[Code::Tab],
+            Key::Named(Named::Backspace) => &[Code::Backspace],
+            Key::Named(Named::Escape) => &[Code::Escape],
+            _ => &[],
+        };
+        if !truth.is_empty() {
+            match k {
+                Physical::Code(c) if truth.contains(&c) => self.low_by_8 = false,
+                Physical::Code(c) if up8(c).is_some_and(|u| truth.contains(&u)) => self.low_by_8 = true,
+                // Escape is evdev 1: taking 8 off leaves nothing to name it by.
+                Physical::Unidentified(_) if truth == [Code::Escape] => self.low_by_8 = true,
+                _ => {}
             }
         }
+        let Physical::Code(c) = k else { return k };
         if !self.low_by_8 {
             return k;
         }
@@ -354,6 +367,15 @@ mod tests {
         // And a wrong one turns it back on.
         f.apply(&Key::Named(Named::Control), k(Code::KeyY));
         assert_eq!(f.apply(&ch("s"), k(Code::KeyI)), k(Code::KeyS));
+        // Space, Enter and Escape also tell, so a fixed backend is noticed without a modifier.
+        let mut g = PhysicalFix { low_by_8: true };
+        g.apply(&ch(" "), k(Code::Space));
+        assert_eq!(g.apply(&ch("v"), k(Code::KeyV)), k(Code::KeyV));
+        g.apply(&Key::Named(Named::Enter), k(Code::KeyT));
+        assert_eq!(g.apply(&ch("v"), k(Code::Semicolon)), k(Code::KeyV));
+        g.low_by_8 = false;
+        g.apply(&Key::Named(Named::Escape), Physical::Unidentified(cosmic::iced::keyboard::key::NativeCode::Xkb(0)));
+        assert_eq!(g.apply(&ch("v"), k(Code::Semicolon)), k(Code::KeyV));
         // Every default key survives the round trip.
         for c in DEFAULTS.iter().flat_map(|d| [d.2, mirror(d.2)]) {
             let low = EVDEV[EVDEV.iter().position(|x| *x == Some(c)).unwrap() - 8].unwrap();

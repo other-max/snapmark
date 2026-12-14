@@ -610,8 +610,13 @@ impl Editor {
                 self.add_anchor(oi, q);
                 return;
             }
-            // Anywhere else: back to the previous tool, so two tools are a right-click apart.
-            let _ = self.update_msg(Msg::Tool(self.prev_tool));
+            // Empty space in the region: back to the previous tool, so two tools are a
+            // right-click apart. Not mid-drag, and not over other objects.
+            if matches!(self.drag, Drag::None) && self.hit_obj(q).is_none()
+                && self.region.is_some_and(|r| r.contains(q))
+            {
+                let _ = self.update_msg(Msg::Tool(self.prev_tool));
+            }
             return;
         }
 
