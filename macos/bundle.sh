@@ -23,6 +23,7 @@ APP=dist/Snapmark.app
 rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/snapmark" \
   target/aarch64-apple-darwin/release/snapmark target/x86_64-apple-darwin/release/snapmark
+cp macos/Snapmark.icns "$APP/Contents/Resources/"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
 
 if [ -n "${SIGN_P12:-}" ]; then
