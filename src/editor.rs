@@ -202,7 +202,8 @@ enum Drag {
     /// Shift-press on a text box: becomes an attached arrow once it moves.
     PullFrom { text: usize, start: P },
     /// `click_adds`: a click (no movement) on an already-selected arrow adds an anchor.
-    Move { idx: usize, start: P, last: P, click_adds: bool },
+    /// `click_edits`: a click (no movement) on a text box starts typing in it.
+    Move { idx: usize, start: P, last: P, click_adds: bool, click_edits: bool },
 }
 
 struct Screen {
@@ -586,7 +587,7 @@ impl Editor {
                 }
             }
             if !right && self.objs[ei].hit(q, TOL) {
-                self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false };
+                self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false, click_edits: false };
                 return;
             }
             self.finish_editing();
@@ -660,14 +661,11 @@ impl Editor {
                 self.editing = Some(i);
                 return;
             }
-            if matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text {
-                self.snapshot();
-                self.editing = Some(i);
-                return;
-            }
             self.snapshot();
             let click_adds = was_selected && matches!(self.objs[i], Obj::Arrow { .. });
-            self.drag = Drag::Move { idx: i, start: q, last: q, click_adds };
+            // With the text tool, a click types into a text box; a drag still moves it.
+            let click_edits = matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text;
+            self.drag = Drag::Move { idx: i, start: q, last: q, click_adds, click_edits };
             return;
         }
 
@@ -863,9 +861,9 @@ impl Editor {
                     *rot = a;
                 }
             }
-            Drag::Move { idx, start, last, click_adds } => {
+            Drag::Move { idx, start, last, click_adds, click_edits } => {
                 self.objs[idx].translate(q.sub(last));
-                self.drag = Drag::Move { idx, start, last: q, click_adds };
+                self.drag = Drag::Move { idx, start, last: q, click_adds, click_edits };
             }
         }
     }
@@ -894,7 +892,16 @@ impl Editor {
                     self.selected = None;
                 }
             }
-            Drag::Move { idx, start, last, click_adds } => {
+            Drag::Move { idx, start, last, click_adds, click_edits } => {
+                if click_edits && start.dist(last) < 3.0 {
+                    // Put back the sub-pixel wiggle; the press's undo step covers the edit.
+                    if let Some(prev) = self.undo.last() {
+                        self.objs = prev.clone();
+                    }
+                    self.editing = Some(idx);
+                    self.drag = Drag::None;
+                    return;
+                }
                 if click_adds && start.dist(last) < 3.0 {
                     // Undo the sub-pixel wiggle, then add the anchor as its own step.
                     if let Some(prev) = self.undo.pop() {
