@@ -153,7 +153,16 @@ fn serve(mime: &str, data: &[u8]) -> std::io::Result<()> {
         Err(std::io::Error::other(if line.is_empty() { "clipboard server exited".into() } else { line }))
     };
     let exe = std::env::current_exe()?;
-    match spawn(Command::new(exe).args(["--serve-clipboard", mime])) {
+    let mut server = Command::new(exe);
+    server.args(["--serve-clipboard", mime]);
+    // Own session and process group: the server must outlive snapmark and whatever
+    // launched it (a shortcut daemon or terminal that closes or kills its group).
+    // SAFETY: setsid is async-signal-safe and touches nothing in the parent.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        server.pre_exec(|| rustix::process::setsid().map(|_| ()).map_err(std::io::Error::from));
+    }
+    match spawn(&mut server) {
         Ok(()) => Ok(()),
         Err(e) => {
             let mut wl = Command::new("wl-copy");
