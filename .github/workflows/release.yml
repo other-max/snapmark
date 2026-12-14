@@ -11,6 +11,8 @@ permissions:
 jobs:
   linux:
     uses: ./.github/workflows/linux.yml
+    with:
+      release: true
 
   macos:
     uses: ./.github/workflows/macos.yml

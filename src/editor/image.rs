@@ -87,14 +87,22 @@ pub fn crop(screens: &[Placed], r: Region, scale: f32) -> Pixmap {
         // The monitor's extent in output pixels.
         let sx0 = (s.pos.0 * scale).round() as i32;
         let sy0 = (s.pos.1 * scale).round() as i32;
-        let sx1 = ((s.pos.0 + iw as f32 / s.scale) * scale).round() as i32;
-        let sy1 = ((s.pos.1 + ih as f32 / s.scale) * scale).round() as i32;
+        // Exactly the same scale: copy pixels 1:1. Anything else, however close (two
+        // monitors at "150%" can be 1.4997 and 1.5), is resampled.
+        let same_scale = s.scale == scale;
+        let (sx1, sy1) = if same_scale {
+            (sx0 + iw, sy0 + ih)
+        } else {
+            (
+                ((s.pos.0 + iw as f32 / s.scale) * scale).round() as i32,
+                ((s.pos.1 + ih as f32 / s.scale) * scale).round() as i32,
+            )
+        };
         let (ox0, oy0) = (x.max(sx0), y.max(sy0));
         let (ox1, oy1) = ((x + w).min(sx1), (y + h).min(sy1));
         if ox0 >= ox1 || oy0 >= oy1 {
             continue;
         }
-        let same_scale = (s.scale - scale).abs() < 1e-3;
         // Source pixel for an output pixel coordinate.
         let src = |o: i32, s0: i32, p0: f32, n: i32| -> i32 {
             if same_scale {
@@ -168,6 +176,18 @@ mod tests {
         assert_eq!(px(&pm, 99, 99), 30);
         assert_eq!(px(&pm, 100, 0), 40);
         assert_eq!(px(&pm, 199, 99), 40);
+    }
+
+    #[test]
+    fn nearly_equal_scales_resample_without_overrunning() {
+        // 2560 × 1440 at "150%" reports 1707 logical px wide: scale 1.49971, next to a
+        // true 1.5. The region runs to the monitor's bottom-right corner.
+        let a = mon(2560, 1440, 50);
+        let sa = 2560.0 / 1707.0;
+        let screens = [Placed { image: &a, pos: (0.0, 0.0), scale: sa }];
+        let r = Region { x: 1600.0, y: 900.0, w: 107.0, h: 60.0 };
+        let pm = crop(&screens, r, 1.5);
+        assert_eq!(px(&pm, pm.width() - 2, pm.height() - 2), 50);
     }
 
     #[test]

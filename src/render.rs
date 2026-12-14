@@ -16,8 +16,19 @@ const EMOJI_FONT: &str = "Noto Color Emoji";
 pub struct Renderer {
     fonts: FontSystem,
     swash: SwashCache,
-    /// Rendered text/emoji/number pixmaps keyed by content.
+    /// Rendered text/emoji/number pixmaps keyed by content, and their total bytes.
     cache: HashMap<String, Pixmap>,
+    cache_bytes: usize,
+}
+
+/// Cached pixmaps are dropped once they add up to this many bytes.
+const CACHE_LIMIT: usize = 256 << 20;
+
+/// A transparent pixmap of at least 1 × 1, capped so an absurd text size can't ask for
+/// gigabytes (the excess is clipped).
+fn new_pixmap(w: f32, h: f32) -> Pixmap {
+    let side = |v: f32| (v.ceil() as u32).clamp(1, 8192);
+    Pixmap::new(side(w), side(h)).expect("a size within 1..=8192 is valid")
 }
 
 fn paint(c: Rgb) -> Paint<'static> {
@@ -91,7 +102,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Renderer { fonts: FontSystem::new(), swash: SwashCache::new(), cache: HashMap::new() }
+        Renderer { fonts: FontSystem::new(), swash: SwashCache::new(), cache: HashMap::new(), cache_bytes: 0 }
     }
 
     /// Lays out `text` and returns the buffer plus its (width, height).
@@ -142,7 +153,7 @@ impl Renderer {
         let tw = if text.is_empty() { size * 0.5 } else { tw };
         let w = (tw + pad_x * 2.0).ceil().max(1.0);
         let h = (th + pad_y * 2.0).ceil().max(1.0);
-        let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+        let mut pm = new_pixmap(w, h);
         if let Some(path) = rounded_rect(w, h, size * 0.35) {
             pm.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
         }
@@ -165,7 +176,7 @@ impl Renderer {
                 pm.stroke_path(&path, &paint(fg), &s, Transform::identity(), None);
             }
         }
-        self.cache.insert(key, pm.clone());
+        self.remember(key, &pm);
         pm
     }
 
@@ -175,9 +186,9 @@ impl Renderer {
             return pm.clone();
         }
         let (mut buf, w, h) = self.layout(ch, size, true, Weight::NORMAL);
-        let mut pm = Pixmap::new(w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32).unwrap();
+        let mut pm = new_pixmap(w, h);
         self.draw_buffer(&mut buf, &mut pm, 0.0, 0.0, Rgb(0, 0, 0));
-        self.cache.insert(key, pm.clone());
+        self.remember(key, &pm);
         pm
     }
 
@@ -188,10 +199,15 @@ impl Renderer {
             return pm.clone();
         }
         let (mut buf, w, h) = self.layout(text, size, false, Weight::BOLD);
-        let mut pm = Pixmap::new(w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32).unwrap();
+        let mut pm = new_pixmap(w, h);
         self.draw_buffer(&mut buf, &mut pm, 0.0, 0.0, color);
-        self.cache.insert(key, pm.clone());
+        self.remember(key, &pm);
         pm
+    }
+
+    fn remember(&mut self, key: String, pm: &Pixmap) {
+        self.cache_bytes += pm.data().len();
+        self.cache.insert(key, pm.clone());
     }
 
     fn blit_centered(dst: &mut Pixmap, src: &Pixmap, center: P, rot: f32) {
@@ -227,19 +243,23 @@ impl Renderer {
 
     /// Draws `objs` (in image pixels) over a copy of `base`. `editing`: the text object
     /// being typed in and the caret's byte offset in it.
-    pub fn render(&mut self, base: &Pixmap, objs: &[Obj], editing: Option<(usize, usize)>) -> Pixmap {
-        if self.cache.len() > 400 {
+    /// `scale`: image pixels per logical unit that `objs` were scaled by, so shapes with a
+    /// fixed part (arrowheads) keep their proportions at any scale.
+    pub fn render(&mut self, base: &Pixmap, objs: &[Obj], editing: Option<(usize, usize)>, scale: f32) -> Pixmap {
+        // A resize drag renders a new size every frame; keep the cache bounded.
+        if self.cache_bytes > CACHE_LIMIT {
             self.cache.clear();
+            self.cache_bytes = 0;
         }
         let mut pm = base.clone();
         for (i, o) in objs.iter().enumerate() {
             let caret = editing.filter(|e| e.0 == i).map(|e| e.1);
-            self.draw_obj(&mut pm, o, caret);
+            self.draw_obj(&mut pm, o, caret, scale);
         }
         pm
     }
 
-    fn draw_obj(&mut self, pm: &mut Pixmap, o: &Obj, caret: Option<usize>) {
+    fn draw_obj(&mut self, pm: &mut Pixmap, o: &Obj, caret: Option<usize>, scale: f32) {
         let id = Transform::identity();
         match o {
             Obj::Arrow { pts, color, width, head, .. } => {
@@ -253,7 +273,7 @@ impl Renderer {
                     }
                     return;
                 }
-                let hl = model::head_len(*width);
+                let hl = model::head_len(*width / scale) * scale;
                 let tip = *curve.last().unwrap();
                 // Walk back along the curve to find where the head's base sits.
                 let mut acc = 0.0;

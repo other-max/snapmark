@@ -7,6 +7,10 @@ on:
   workflow_dispatch:
   # release.yml calls this for a v* tag and publishes the .deb.
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,9 +50,9 @@ jobs:
       - name: Build .deb
         run: |
           command -v cargo-deb || cargo install cargo-deb --locked
-          # The run number makes every CI build a newer package than the last, so
-          # installing a later build always upgrades.
-          cargo deb --deb-revision ${{ github.run_number }} -o dist/
+          # A release is revision 1. A CI build is 0~ci<run>: newer than the last CI build,
+          # older than the release of the same version, so a release always upgrades it.
+          cargo deb --deb-revision "${{ inputs.release && '1' || format('0~ci{0}', github.run_number) }}" -o dist/
           mv dist/*.deb dist/snapmark-linux-amd64.deb
           dpkg-deb --info dist/snapmark-linux-amd64.deb
 

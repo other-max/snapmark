@@ -14,9 +14,17 @@ use crate::keys::{Action, CtrlAction};
 use crate::model::{self, Handle, Obj, P, PALETTE, p};
 use crate::tools::{EMOJI_PX, STEP_R, STROKE, TEXT_PX, Tool};
 
-/// The colour keys 1-8, by position.
-const DIGITS: [Code; 8] =
-    [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4, Code::Digit5, Code::Digit6, Code::Digit7, Code::Digit8];
+/// The colour keys 1-8, by position, on the main row and the keypad.
+const DIGITS: [[Code; 2]; 8] = [
+    [Code::Digit1, Code::Numpad1],
+    [Code::Digit2, Code::Numpad2],
+    [Code::Digit3, Code::Numpad3],
+    [Code::Digit4, Code::Numpad4],
+    [Code::Digit5, Code::Numpad5],
+    [Code::Digit6, Code::Numpad6],
+    [Code::Digit7, Code::Numpad7],
+    [Code::Digit8, Code::Numpad8],
+];
 
 impl Editor {
     pub(super) fn finish_editing(&mut self) {
@@ -494,7 +502,7 @@ impl Editor {
         // Cmd on macOS, Ctrl elsewhere.
         let ctrl = mods.command();
         if self.editing.is_some() {
-            return self.type_key(key, mods, text);
+            return self.type_key(key, &physical, mods, text);
         }
         if ctrl {
             if let Some(a) = self.keys.ctrl_action(&physical, mods.shift()) {
@@ -512,7 +520,7 @@ impl Editor {
             // Colours 1-8 and the step number's [ and ], by key position like the
             // letter shortcuts, so they need no Shift on layouts such as AZERTY.
             if let Physical::Code(c) = physical {
-                if let Some(i) = DIGITS.iter().position(|d| *d == c) {
+                if let Some(i) = DIGITS.iter().position(|d| d.contains(&c)) {
                     return self.update_msg(Msg::Color(PALETTE[i]));
                 }
                 match c {
@@ -553,6 +561,7 @@ impl Editor {
     pub(super) fn type_key(
         &mut self,
         key: keyboard::Key,
+        physical: &Physical,
         mods: keyboard::Modifiers,
         text: Option<String>,
     ) -> Task<Msg> {
@@ -564,8 +573,9 @@ impl Editor {
             self.finish_editing();
             return Task::none();
         }
-        let paste =
-            if ctrl && matches!(key.as_ref(), Key::Character("v")) { crate::platform::paste_text() } else { None };
+        // Ctrl+V by the layout's letter or by position, so it works on non-Latin layouts too.
+        let is_v = matches!(key.as_ref(), Key::Character("v")) || *physical == Physical::Code(Code::KeyV);
+        let paste = if ctrl && is_v { crate::platform::paste_text() } else { None };
         let Some(ei) = self.editing else { return Task::none() };
         let Obj::Text { text: t, .. } = &mut self.objs[ei] else { return Task::none() };
         let at = self.caret.min(t.len());
@@ -573,8 +583,11 @@ impl Editor {
         let next = t[at..].grapheme_indices(true).nth(1).map_or(t.len(), |(i, _)| at + i);
         let line_start = t[..at].rfind('\n').map_or(0, |i| i + 1);
         let line_end = t[at..].find('\n').map_or(t.len(), |i| at + i);
+        // A text box holds at most MAX_PASTE characters, so a huge paste can't stall rendering.
         let insert = |t: &mut String, s: &str| {
-            t.insert_str(at, s);
+            let room = crate::MAX_PASTE.saturating_sub(t.chars().count());
+            let s: String = s.chars().take(room).collect();
+            t.insert_str(at, &s);
             at + s.len()
         };
         self.caret = match key {

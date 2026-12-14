@@ -371,10 +371,13 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
         let to_l = |q: P| Point::new(q.x - ox, q.y - oy);
 
         if let Some(r) = ed.region {
-            let (x, y, w, h) = region_px(r, 1.0);
-            let tl = to_l(p(x as f32, y as f32));
+            // The outline traces exactly the pixels that will be exported; the label gives
+            // the exported size.
+            let k = ed.export_scale(r);
+            let (x, y, w, h) = region_px(r, k);
+            let tl = to_l(p(x as f32 / k, y as f32 / k));
             frame.stroke(
-                &Path::rectangle(tl, Size::new(w as f32, h as f32)),
+                &Path::rectangle(tl, Size::new(w as f32 / k, h as f32 / k)),
                 Stroke::default().with_color(accent).with_width(1.5),
             );
             for (_, hp) in r.handles() {

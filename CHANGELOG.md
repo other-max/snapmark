@@ -7,8 +7,8 @@ First public release.
 - Linux: installable `.deb` with an app-menu entry and icon; clipboard and notifications
   are built in, so `wl-clipboard` and `libnotify-bin` are no longer needed.
 - macOS 14+: native menu-bar app with a global shortcut (default ⌘⇧2).
-- HiDPI, fractional scaling and Retina: regions are saved at the monitor's native
-  resolution.
+- HiDPI, fractional scaling and Retina: regions are saved at the full resolution
+  the desktop draws them at.
 - Text boxes: move the caret with the arrow keys, Home and End; paste with Ctrl+V.
 - Errors (capture, save, clipboard, config) appear as notifications.
 - A second capture in the same second no longer overwrites the first.

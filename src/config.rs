@@ -43,13 +43,15 @@ pub struct ShadowCfg {
 
 impl ShadowCfg {
     /// The image on a transparent margin with this shadow, or as it is when disabled.
-    pub fn apply(&self, img: crate::export::Rgba) -> crate::export::Rgba {
+    /// Sizes are in logical pixels; `scale` (image pixels per logical pixel) keeps a
+    /// HiDPI capture's shadow in proportion.
+    pub fn apply(&self, img: crate::export::Rgba, scale: f32) -> crate::export::Rgba {
         if !self.enabled {
             return img;
         }
         let shadow = crate::export::Shadow {
-            radius: self.radius.min(200),
-            offset: (0, self.offset_y.clamp(-200, 200)),
+            radius: (self.radius.min(200) as f32 * scale).round() as u32,
+            offset: (0, (self.offset_y.clamp(-200, 200) as f32 * scale).round() as i32),
             opacity: self.opacity.clamp(0.0, 1.0),
         };
         crate::export::with_drop_shadow(&img, &shadow)
@@ -60,6 +62,20 @@ impl Default for ShadowCfg {
     fn default() -> Self {
         ShadowCfg { enabled: true, radius: 22, offset_y: 9, opacity: 0.55 }
     }
+}
+
+/// Removes each entry of `table` that doesn't deserialize as part of a `T`, with a warning.
+fn drop_invalid<T: serde::de::DeserializeOwned>(table: &mut toml::Table, prefix: &str, warnings: &mut Vec<String>) {
+    table.retain(|k, v| {
+        let one = toml::Table::from_iter([(k.to_string(), v.clone())]);
+        match one.try_into::<T>() {
+            Ok(_) => true,
+            Err(e) => {
+                warnings.push(format!("bad value for \"{prefix}{k}\" (ignored): {}", e.message().trim()));
+                false
+            }
+        }
+    });
 }
 
 fn home() -> PathBuf {
@@ -99,10 +115,13 @@ impl Config {
                 }
             }
         }
-        match table.try_into() {
-            Ok(c) => (c, warnings),
-            Err(e) => (Config::default(), vec![format!("{}: {e}", path().display())]),
+        // A wrongly typed value drops only that setting, not the whole file.
+        let mut table = table;
+        if let Some(toml::Value::Table(shadow)) = table.get_mut("shadow") {
+            drop_invalid::<ShadowCfg>(shadow, "shadow.", &mut warnings);
         }
+        drop_invalid::<Config>(&mut table, "", &mut warnings);
+        (table.try_into().unwrap_or_default(), warnings)
     }
 
     pub fn save_dir(&self) -> PathBuf {
@@ -214,5 +233,16 @@ mod tests {
         assert!(!c.left_handed);
         let c: Config = toml::from_str("left_handed = true").unwrap();
         assert!(c.left_handed);
+    }
+
+    #[test]
+    fn a_bad_value_drops_only_that_setting() {
+        let (c, w) =
+            Config::parse("left_handed = \"yes\"\nsave_dir = \"/tmp/x\"\n[shadow]\nradius = -3\nopacity = 0.2\n");
+        assert!(!c.left_handed);
+        assert_eq!(c.save_dir.as_deref(), Some("/tmp/x"));
+        assert_eq!(c.shadow.radius, ShadowCfg::default().radius);
+        assert_eq!(c.shadow.opacity, 0.2);
+        assert_eq!(w.len(), 2, "{w:?}");
     }
 }

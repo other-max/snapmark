@@ -136,7 +136,7 @@ fn copy_hands_back_the_region_at_its_size() {
     let mut ed = editor();
     let _ = ed.update_msg(Msg::Copy);
     let out = ed.outcome.lock().unwrap().take().expect("an image");
-    assert_eq!((out.0.width, out.0.height, out.1), (300, 200, false));
+    assert_eq!((out.image.width, out.image.height, out.save, out.scale), (300, 200, false, 1.0));
 }
 
 #[test]
@@ -146,5 +146,5 @@ fn a_2x_monitor_exports_at_native_pixels() {
     ed.region = Some(Region { x: 10.0, y: 10.0, w: 100.0, h: 50.0 });
     let _ = ed.update_msg(Msg::Done);
     let out = ed.outcome.lock().unwrap().take().expect("an image");
-    assert_eq!((out.0.width, out.0.height, out.1), (200, 100, true));
+    assert_eq!((out.image.width, out.image.height, out.save, out.scale), (200, 100, true, 2.0));
 }

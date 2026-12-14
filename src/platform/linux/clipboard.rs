@@ -92,9 +92,20 @@ pub fn copy_text(text: &str) -> std::io::Result<()> {
 /// The clipboard's plain text, if any.
 pub fn paste_text() -> Option<String> {
     use std::io::Read;
+    use std::sync::mpsc;
+    use std::time::Duration;
     use wl_clipboard_rs::paste::{ClipboardType, MimeType, Seat, get_contents};
-    let (mut pipe, _) = get_contents(ClipboardType::Regular, Seat::Unspecified, MimeType::Text).ok()?;
-    let mut s = String::new();
-    pipe.read_to_string(&mut s).ok()?;
-    Some(s)
+    // The owning app writes the text through a pipe; one that hangs must not freeze the
+    // editor, so read on a worker and give up after half a second.
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let read = || {
+            let (pipe, _) = get_contents(ClipboardType::Regular, Seat::Unspecified, MimeType::Text).ok()?;
+            let mut bytes = Vec::new();
+            pipe.take(crate::MAX_PASTE as u64 * 4).read_to_end(&mut bytes).ok()?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        };
+        let _ = tx.send(read());
+    });
+    rx.recv_timeout(Duration::from_millis(500)).ok().flatten()
 }

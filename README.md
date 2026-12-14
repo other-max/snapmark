@@ -19,7 +19,7 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 | GNOME, KDE Plasma, X11, Windows | Not supported: they lack the capture protocol. Snapmark shows a "Capture failed" notification. |
 
 HiDPI and fractional scaling are supported: a region on a 200% or Retina monitor is saved at
-its native resolution. Rotated monitors are not supported yet.
+the full resolution the desktop draws it at. Rotated monitors are not supported yet.
 
 ## Features
 

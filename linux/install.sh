@@ -27,6 +27,7 @@ else
   chmod 755 "$TMP"
 fi
 
-sudo apt-get install -y "$DEB"
+# --allow-downgrades: a CI build of the same version may be installed already.
+sudo apt-get install -y --allow-downgrades "$DEB"
 
 echo "Installed: $(dpkg-query -W -f='snapmark ${Version}' snapmark)"

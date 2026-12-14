@@ -18,7 +18,8 @@ cargo install cargo-deb && cargo deb   # optional: a .deb in target/debian/
 ```
 
 **macOS**: install the Xcode Command Line Tools (`xcode-select --install`), then
-`cargo build --release`, or `macos/bundle.sh` for a signed `Snapmark.app`.
+`cargo build --release`, or `macos/bundle.sh` for a `Snapmark.app` (ad-hoc signed, or with your
+certificate when `SIGN_P12` is set).
 
 ## Check your change
 

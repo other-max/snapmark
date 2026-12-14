@@ -89,9 +89,9 @@ fn main() {
     let mut r = render::Renderer::new();
     r.measure(&mut objs, 1.0);
     model::resolve_attachments(&mut objs);
-    let pm = r.render(&base, &objs, None);
+    let pm = r.render(&base, &objs, None, 1.0);
     let img = export::Rgba { width: w, height: h, data: render::rgba_from_pixmap(&pm) };
-    let img = config::ShadowCfg::default().apply(img);
+    let img = config::ShadowCfg::default().apply(img, 1.0);
     std::fs::write(&out, export::encode_png(&img)).expect("write the PNG");
     println!("{out}");
 }

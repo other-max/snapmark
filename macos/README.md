@@ -95,5 +95,6 @@ installed profiles.
 
 ## Resolution
 
-Captures are taken at each display's native pixels, so a region on a Retina display is
-saved at twice its size in points, as sharp as it looks on screen.
+Captures are taken at each display's full backing resolution (the pixels macOS draws, which
+for a scaled Retina mode can differ from the panel's), so a region on a Retina display is
+saved at about twice its size in points, as sharp as it looks on screen.

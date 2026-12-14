@@ -264,7 +264,16 @@ pub struct Editor {
 /// after the overlay is gone (no frozen screen, and the clipboard isn't fighting our
 /// keyboard grab). The image, and whether to also save it to a file (false = clipboard
 /// only).
-type Outcome = std::sync::Arc<std::sync::Mutex<Option<(export::Rgba, bool)>>>;
+type Outcome = std::sync::Arc<std::sync::Mutex<Option<Finished>>>;
+
+/// What the editor hands back when the user copies or saves.
+pub struct Finished {
+    pub image: export::Rgba,
+    /// Also save a file (false: clipboard only).
+    pub save: bool,
+    /// Image pixels per logical unit, so the shadow can match the on-screen size.
+    pub scale: f32,
+}
 
 pub struct Flags {
     images: Vec<OutputImage>,
@@ -274,7 +283,7 @@ pub struct Flags {
 
 /// Runs the overlay; returns the annotated region and whether to save it, or None if
 /// cancelled.
-pub fn run(images: Vec<OutputImage>, keys: Keymap) -> Option<(export::Rgba, bool)> {
+pub fn run(images: Vec<OutputImage>, keys: Keymap) -> Option<Finished> {
     let outcome: Outcome = Default::default();
     let settings = Settings::default().no_main_window(true).exit_on_close(false);
     if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, outcome: outcome.clone(), keys }) {
@@ -382,7 +391,7 @@ impl Editor {
 
     /// Pixels per logical unit for the region: the highest of the monitors it touches,
     /// so nothing is exported below its native resolution.
-    fn export_scale(&self, r: Region) -> f32 {
+    pub(super) fn export_scale(&self, r: Region) -> f32 {
         self.screens
             .iter()
             .filter_map(|s| {
@@ -426,7 +435,7 @@ impl Editor {
             })
             .collect();
         let base = &self.base.as_ref()?.0;
-        Some((self.rend.render(base, &local, editing), scale))
+        Some((self.rend.render(base, &local, editing, scale), scale))
     }
 
     fn refresh(&mut self) {
@@ -466,10 +475,10 @@ impl Editor {
         self.finished = true;
         self.finish_editing();
         self.measure();
-        let Some((pm, _)) = self.compose(None) else { return };
-        let img = export::Rgba { width: pm.width(), height: pm.height(), data: render::rgba_from_pixmap(&pm) };
+        let Some((pm, scale)) = self.compose(None) else { return };
+        let image = export::Rgba { width: pm.width(), height: pm.height(), data: render::rgba_from_pixmap(&pm) };
         if let Ok(mut slot) = self.outcome.lock() {
-            *slot = Some((img, save));
+            *slot = Some(Finished { image, save, scale });
         }
     }
 
@@ -483,8 +492,9 @@ impl Editor {
         };
         let (lx, ly) = info.logical_position.unwrap_or((0, 0));
         s.pos = Some((lx as f32, ly as f32));
-        if let Some((lw, _)) = info.logical_size.filter(|(w, _)| *w > 0) {
-            s.scale = s.image.width as f32 / lw as f32;
+        // max/max: right for rotated outputs too, whose logical size is swapped.
+        if let Some((lw, lh)) = info.logical_size.filter(|(w, h)| *w > 0 && *h > 0) {
+            s.scale = s.image.width.max(s.image.height) as f32 / lw.max(lh) as f32;
         }
         let new_surface = s.surface.is_none().then(window::Id::unique);
         if new_surface.is_some() {

@@ -20,6 +20,9 @@ pub mod tools;
 
 use config::Config;
 
+/// The most characters a text box holds; longer pastes are cut.
+pub(crate) const MAX_PASTE: usize = 10_000;
+
 /// Captures every monitor, runs the editor, then saves and copies the result.
 pub fn shot(config: &Config) {
     let images = match platform::capture_all() {
@@ -37,15 +40,16 @@ pub fn shot(config: &Config) {
     if !warnings.is_empty() {
         platform::report_error("Some settings were ignored", &warnings.join("\n"));
     }
-    if let Some((img, save)) = editor::run(images, keymap) {
-        save_and_copy(img, save, config);
+    if let Some(done) = editor::run(images, keymap) {
+        save_and_copy(done, config);
     }
 }
 
 /// Runs after the overlay has closed: shadow, PNG, save, clipboard, notification.
-/// `save: false` copies to the clipboard only.
-fn save_and_copy(img: export::Rgba, save: bool, config: &Config) {
-    let png = export::encode_png(&config.shadow.apply(img));
+/// `done.save == false` copies to the clipboard only.
+fn save_and_copy(done: editor::Finished, config: &Config) {
+    let png = export::encode_png(&config.shadow.apply(done.image, done.scale));
+    let save = done.save;
     if !save {
         match platform::copy_png(&png) {
             Ok(()) => platform::notify("Screenshot copied", "On the clipboard (not saved)", Some("edit-copy")),
