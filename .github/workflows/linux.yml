@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # release.yml calls this for a v* tag and publishes the .deb.

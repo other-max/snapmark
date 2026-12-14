@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs (or updates) Snapmark from the latest GitHub release.
 #
-#   curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/main/linux/install.sh | bash
 #   linux/install.sh path/to/snapmark-linux-amd64.deb     # install a .deb you already have
 #
 # Installs /usr/bin/snapmark, an app-menu entry and an icon; no other packages are

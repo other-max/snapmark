@@ -77,7 +77,7 @@ outside finishes, and Ctrl+Enter copies and saves.
 On Pop!_OS 24.04, Ubuntu 24.04 or another amd64 Debian-based system:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/main/linux/install.sh | bash
 ```
 
 This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
