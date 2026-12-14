@@ -33,6 +33,10 @@ Use it day to day and collect rough edges; nothing is queued.
 - `cargo deb` packaging in Cargo.toml: /usr/bin/snapmark, app-menu entry (linux/snapmark.desktop), icon (linux/snapmark.svg). Version 0.2.0. No runtime packages: clipboard via wl-clipboard-rs (a `snapmark --serve-clipboard MIME` child serves each copy; falls back to wl-copy if the compositor lacks data control), notifications via notify-rust.
 - .github/workflows/linux.yml builds snapmark-linux-amd64.deb on ubuntu-24.04 (revision = run number) and attaches it to v* releases.
 - linux/install.sh installs the latest release's .deb and turns an old ~/.local/bin/snapmark into a link to /usr/bin/snapmark so existing shortcuts keep working.
+### 2026-12-14: Hotkeys fixed on Wayland; right-click swaps tools (branch claude/project-thread-uum5l7)
+- libcosmic's Wayland path subtracts 8 from key codes sctk already gave as evdev numbers, so every physical key arrived 8 low (V as ;, Shift as G = delete). keys::PhysicalFix adds the 8 back and turns itself off if a modifier key ever arrives with its true code.
+- Right-click on empty space (not an arrow) switches to the previous tool.
+- Shift-drag a text box pulls out an attached arrow; double-click now only edits (the double-click-drag pull is gone).
 ### 2026-12-14: Native macOS build (branch claude/project-thread-tmzet1)
 - Max's work Mac is locked down (admin possible, no Homebrew); he chose a native build from this repo, built by GitHub Actions, with free signing.
 - src/mac/: ScreenCaptureKit capture at point size, overlay windows raised over the menu bar (level 26), NSPasteboard, osascript notifications, menu-bar agent with global hotkey (default cmd+shift+2) that spawns `snapmark --shot` per capture.

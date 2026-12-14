@@ -36,7 +36,7 @@ use crate::capture::OutputImage;
 use crate::doc::{self, p, Handle, Obj, Rgb, P, PALETTE};
 use crate::config::{State, ToolPref};
 use crate::export;
-use crate::keys::{Action, CtrlAction, Keymap};
+use crate::keys::{Action, CtrlAction, Keymap, PhysicalFix};
 use crate::render::{self, Renderer};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,10 +199,11 @@ enum Drag {
     StepTip { idx: usize, broken: bool },
     Resize { idx: usize, d0: f32, s0: f32 },
     Rotate { idx: usize },
-    /// Double-click held on a text box: becomes an attached arrow once it moves.
+    /// Shift-press on a text box: becomes an attached arrow once it moves.
     PullFrom { text: usize, start: P },
     /// `click_adds`: a click (no movement) on an already-selected arrow adds an anchor.
-    Move { idx: usize, start: P, last: P, click_adds: bool },
+    /// `click_edits`: a click (no movement) on a text box starts typing in it.
+    Move { idx: usize, start: P, last: P, click_adds: bool, click_edits: bool },
 }
 
 struct Screen {
@@ -226,9 +227,12 @@ pub struct Editor {
     /// The composite the current `view` tiles were cut from.
     last_pm: Option<Pixmap>,
     tool: Tool,
+    /// The tool before the current one; right-click on empty space switches back to it.
+    prev_tool: Tool,
     /// Colour and size per tool, indexed like TOOLS; saved between captures.
     prefs: [(Rgb, usize); 8],
     keys: Keymap,
+    keyfix: PhysicalFix,
     emoji: &'static str,
     step_next: u32,
     step_base: u32,
@@ -583,7 +587,7 @@ impl Editor {
                 }
             }
             if !right && self.objs[ei].hit(q, TOL) {
-                self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false };
+                self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false, click_edits: false };
                 return;
             }
             self.finish_editing();
@@ -605,6 +609,14 @@ impl Editor {
             }
             if let Some(oi) = self.hit_obj(q).filter(|&i| matches!(self.objs[i], Obj::Arrow { .. })) {
                 self.add_anchor(oi, q);
+                return;
+            }
+            // Empty space in the region: back to the previous tool, so two tools are a
+            // right-click apart. Not mid-drag, and not over other objects.
+            if matches!(self.drag, Drag::None) && self.hit_obj(q).is_none()
+                && self.region.is_some_and(|r| r.contains(q))
+            {
+                let _ = self.update_msg(Msg::Tool(self.prev_tool));
             }
             return;
         }
@@ -638,19 +650,22 @@ impl Editor {
         if let Some(i) = self.hit_obj(q) {
             let was_selected = self.selected == Some(i);
             self.selected = Some(i);
-            if matches!(self.objs[i], Obj::Text { .. }) && double {
-                // Double-click: drag pulls an arrow out of the box, a plain double-click edits.
+            if matches!(self.objs[i], Obj::Text { .. }) && self.mods.shift() {
+                // Shift-drag pulls an arrow out of the box.
                 self.drag = Drag::PullFrom { text: i, start: q };
                 return;
             }
-            if matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text {
+            if matches!(self.objs[i], Obj::Text { .. }) && double {
+                // Double-click edits the text.
                 self.snapshot();
                 self.editing = Some(i);
                 return;
             }
             self.snapshot();
             let click_adds = was_selected && matches!(self.objs[i], Obj::Arrow { .. });
-            self.drag = Drag::Move { idx: i, start: q, last: q, click_adds };
+            // With the text tool, a click types into a text box; a drag still moves it.
+            let click_edits = matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text;
+            self.drag = Drag::Move { idx: i, start: q, last: q, click_adds, click_edits };
             return;
         }
 
@@ -714,6 +729,7 @@ impl Editor {
                     center: q, ch: self.emoji.to_string(), size: EMOJI_PX[size], rot: 0.0,
                     measured: (0.0, 0.0),
                 });
+                self.prev_tool = Tool::Emoji;
                 self.tool = Tool::Select;
             }
         }
@@ -845,19 +861,17 @@ impl Editor {
                     *rot = a;
                 }
             }
-            Drag::Move { idx, start, last, click_adds } => {
+            Drag::Move { idx, start, last, click_adds, click_edits } => {
                 self.objs[idx].translate(q.sub(last));
-                self.drag = Drag::Move { idx, start, last: q, click_adds };
+                self.drag = Drag::Move { idx, start, last: q, click_adds, click_edits };
             }
         }
     }
 
     fn release(&mut self) {
         match self.drag {
-            Drag::PullFrom { text, .. } => {
-                // No pull: it was a plain double-click, so edit the text.
-                self.snapshot();
-                self.editing = Some(text);
+            Drag::PullFrom { .. } => {
+                // Shift-click without a pull: the box is just selected.
                 self.drag = Drag::None;
                 return;
             }
@@ -878,7 +892,16 @@ impl Editor {
                     self.selected = None;
                 }
             }
-            Drag::Move { idx, start, last, click_adds } => {
+            Drag::Move { idx, start, last, click_adds, click_edits } => {
+                if click_edits && start.dist(last) < 3.0 {
+                    // Put back the sub-pixel wiggle; the press's undo step covers the edit.
+                    if let Some(prev) = self.undo.last() {
+                        self.objs = prev.clone();
+                    }
+                    self.editing = Some(idx);
+                    self.drag = Drag::None;
+                    return;
+                }
                 if click_adds && start.dist(last) < 3.0 {
                     // Undo the sub-pixel wiggle, then add the anchor as its own step.
                     if let Some(prev) = self.undo.pop() {
@@ -908,6 +931,7 @@ impl Editor {
     fn key(&mut self, key: keyboard::Key, physical: keyboard::key::Physical, mods: keyboard::Modifiers,
         text: Option<String>) -> Task<Msg> {
         use keyboard::Key;
+        let physical = self.keyfix.apply(&key, physical);
         // Cmd on macOS, Ctrl elsewhere.
         let ctrl = mods.command();
         if let Some(ei) = self.editing {
@@ -1084,6 +1108,9 @@ impl Editor {
             Msg::Noop => changed = false,
             Msg::Tool(t) => {
                 self.finish_editing();
+                if t != self.tool {
+                    self.prev_tool = self.tool;
+                }
                 self.tool = t;
                 // Picking a drawing tool lets go of the last object, so the colour and
                 // size buttons now set what this tool draws next.
@@ -1131,6 +1158,9 @@ impl Editor {
             }
             Msg::Emoji(e) => {
                 self.emoji = e;
+                if self.tool != Tool::Emoji {
+                    self.prev_tool = self.tool;
+                }
                 self.tool = Tool::Emoji;
                 changed = false;
             }
@@ -1372,8 +1402,10 @@ impl cosmic::Application for Editor {
             view: None,
             last_pm: None,
             tool: Tool::Arrow,
+            prev_tool: Tool::Select,
             prefs: [(PALETTE[0], 1); 8],
             keys: flags.keys,
+            keyfix: PhysicalFix::default(),
             emoji: EMOJI[0],
             step_next: 1,
             step_base: 1,

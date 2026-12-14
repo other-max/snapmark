@@ -12,9 +12,10 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 - **Arrows and lines**: right-click the shaft to add a bend anchor (right-click an anchor to remove it); drag an anchor to bend, drag the shaft to move. Anchors show on hover and never appear in the export.
 - **Boxes and X-boxes** (box with both diagonals): corner resize, rotate handle.
 - **Step markers**: auto-numbered; the pointer sticks at a default length until you pull past it. The step-number controls appear only while the step tool or a step marker is selected; `Q`/`W` or `[`/`]` change the number.
-- **Text** on a coloured field: 4-corner resize (also while typing), rotate; S/M/L snap back to presets. Double-click and drag a text box to pull out an arrow whose tail stays attached to the box.
+- **Text** on a coloured field: 4-corner resize (also while typing), rotate; S/M/L snap back to presets. Double-click a text box to edit it; Shift-drag it to pull out an arrow whose tail stays attached to the box.
 - **Emoji** pack: 4-corner resize, rotate; S/M/L snap back to presets.
 - Each tool remembers its own colour and S/M/L size, across captures too (kept in `~/.local/state/snapmark/state.toml`).
+- **Right-click** empty space to switch back to the previous tool, so two tools are always a click apart.
 - Icon toolbar with tooltips that show each key. Colours 1–8, undo/redo, Delete.
 - **Copy and save** (Shift+Z, Ctrl+S or Enter): saves the PNG and copies it. **Copy** (Z or Ctrl+C): clipboard only, no file. **Esc**: deselect, then cancel.
 
