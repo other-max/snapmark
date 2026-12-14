@@ -29,6 +29,9 @@ Use it day to day and collect rough edges; nothing is queued.
 - `snapmark --render-test out.png` renders every annotation type; `SNAPMARK_DEBUG_REGION=x,y,w,h snapmark` opens with a preset region and samples. ydotool on this machine cannot hold buttons, so drags must be tested by hand.
 
 ## Session log
+### 2026-12-14: Hotkeys fixed on Wayland; right-click swaps tools (branch claude/project-thread-uum5l7)
+- libcosmic's Wayland path subtracts 8 from key codes sctk already gave as evdev numbers, so every physical key arrived 8 low (V as ;, Shift as G = delete). keys::PhysicalFix adds the 8 back and turns itself off if a modifier key ever arrives with its true code.
+- Right-click on empty space (not an arrow) switches to the previous tool.
 ### 2026-12-14: Native macOS build (branch claude/project-thread-tmzet1)
 - Max's work Mac is locked down (admin possible, no Homebrew); he chose a native build from this repo, built by GitHub Actions, with free signing.
 - src/mac/: ScreenCaptureKit capture at point size, overlay windows raised over the menu bar (level 26), NSPasteboard, osascript notifications, menu-bar agent with global hotkey (default cmd+shift+2) that spawns `snapmark --shot` per capture.

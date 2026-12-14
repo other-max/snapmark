@@ -5,7 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use cosmic::iced::keyboard::key::{Code, Physical};
+use cosmic::iced::keyboard::Key;
+use cosmic::iced::keyboard::key::{Code, Named, Physical};
 
 use crate::editor::Tool;
 
@@ -78,6 +79,69 @@ pub fn mirror(c: Code) -> Code {
         .iter()
         .find_map(|&(a, b)| if a == c { Some(b) } else if b == c { Some(a) } else { None })
         .unwrap_or(c)
+}
+
+/// Linux evdev key numbers 0..=88, as key codes (None where there is no key we name).
+const EVDEV: [Option<Code>; 89] = {
+    use Code::*;
+    [
+        None, Some(Escape), Some(Digit1), Some(Digit2), Some(Digit3), Some(Digit4), Some(Digit5),
+        Some(Digit6), Some(Digit7), Some(Digit8), Some(Digit9), Some(Digit0), Some(Minus), Some(Equal),
+        Some(Backspace), Some(Tab), Some(KeyQ), Some(KeyW), Some(KeyE), Some(KeyR), Some(KeyT), Some(KeyY),
+        Some(KeyU), Some(KeyI), Some(KeyO), Some(KeyP), Some(BracketLeft), Some(BracketRight), Some(Enter),
+        Some(ControlLeft), Some(KeyA), Some(KeyS), Some(KeyD), Some(KeyF), Some(KeyG), Some(KeyH), Some(KeyJ),
+        Some(KeyK), Some(KeyL), Some(Semicolon), Some(Quote), Some(Backquote), Some(ShiftLeft), Some(Backslash),
+        Some(KeyZ), Some(KeyX), Some(KeyC), Some(KeyV), Some(KeyB), Some(KeyN), Some(KeyM), Some(Comma),
+        Some(Period), Some(Slash), Some(ShiftRight), Some(NumpadMultiply), Some(AltLeft), Some(Space),
+        Some(CapsLock), Some(F1), Some(F2), Some(F3), Some(F4), Some(F5), Some(F6), Some(F7), Some(F8),
+        Some(F9), Some(F10), Some(NumLock), Some(ScrollLock), Some(Numpad7), Some(Numpad8), Some(Numpad9),
+        Some(NumpadSubtract), Some(Numpad4), Some(Numpad5), Some(Numpad6), Some(NumpadAdd), Some(Numpad1),
+        Some(Numpad2), Some(Numpad3), Some(Numpad0), Some(NumpadDecimal), None, None, Some(IntlBackslash),
+        Some(F11), Some(F12),
+    ]
+};
+
+/// The code 8 evdev numbers higher, where the key code arrived 8 too low.
+fn up8(c: Code) -> Option<Code> {
+    let i = EVDEV.iter().position(|x| *x == Some(c))?;
+    EVDEV.get(i + 8).copied().flatten()
+}
+
+const MODIFIER_CODES: [Code; 5] = [Code::ShiftLeft, Code::ShiftRight, Code::ControlLeft, Code::AltLeft, Code::AltRight];
+
+/// Puts physical key codes back where they belong.
+///
+/// libcosmic's Wayland backend takes 8 off key numbers that smithay-client-toolkit has
+/// already given without the X11 offset, so every key arrives 8 evdev numbers low: V reads
+/// as `;`, A as U, and Shift as G. The modifier keys say which case we're in (their
+/// logical name is never wrong), so if libcosmic gets fixed this stops correcting by itself.
+#[derive(Clone, Debug)]
+pub struct PhysicalFix {
+    low_by_8: bool,
+}
+
+impl Default for PhysicalFix {
+    fn default() -> Self {
+        // The bug is in the Wayland path only; macOS goes through winit, which is right.
+        PhysicalFix { low_by_8: cfg!(target_os = "linux") }
+    }
+}
+
+impl PhysicalFix {
+    pub fn apply(&mut self, key: &Key, k: Physical) -> Physical {
+        let Physical::Code(c) = k else { return k };
+        if matches!(key, Key::Named(Named::Shift | Named::Control | Named::Alt)) {
+            if MODIFIER_CODES.contains(&c) {
+                self.low_by_8 = false;
+            } else if up8(c).is_some_and(|u| MODIFIER_CODES.contains(&u)) {
+                self.low_by_8 = true;
+            }
+        }
+        if !self.low_by_8 {
+            return k;
+        }
+        up8(c).map_or(k, Physical::Code)
+    }
 }
 
 fn code_of(k: &Physical) -> Option<Code> {
@@ -273,6 +337,28 @@ mod tests {
         assert_eq!(warn.len(), 3);
         assert_eq!(m.label(Action::Tool(Tool::Text)), "T");
         assert_eq!(m.label(Action::Tool(Tool::Emoji)), "E");
+    }
+
+    #[test]
+    fn undoes_libcosmic_off_by_8() {
+        let mut f = PhysicalFix { low_by_8: true };
+        let ch = |s: &str| Key::Character(s.into());
+        // V (evdev 47) arrives as ; (39), Shift (42) as G (34), A (30) as U (22).
+        assert_eq!(f.apply(&ch("v"), k(Code::Semicolon)), k(Code::KeyV));
+        assert_eq!(f.apply(&Key::Named(Named::Shift), k(Code::KeyG)), k(Code::ShiftLeft));
+        assert_eq!(f.apply(&ch("a"), k(Code::KeyU)), k(Code::KeyA));
+        assert_eq!(f.apply(&ch("z"), k(Code::KeyJ)), k(Code::KeyZ));
+        // A correct Shift code means the backend is fixed: stop correcting.
+        assert_eq!(f.apply(&Key::Named(Named::Shift), k(Code::ShiftLeft)), k(Code::ShiftLeft));
+        assert_eq!(f.apply(&ch("v"), k(Code::KeyV)), k(Code::KeyV));
+        // And a wrong one turns it back on.
+        f.apply(&Key::Named(Named::Control), k(Code::KeyY));
+        assert_eq!(f.apply(&ch("s"), k(Code::KeyI)), k(Code::KeyS));
+        // Every default key survives the round trip.
+        for c in DEFAULTS.iter().flat_map(|d| [d.2, mirror(d.2)]) {
+            let low = EVDEV[EVDEV.iter().position(|x| *x == Some(c)).unwrap() - 8].unwrap();
+            assert_eq!(f.apply(&ch("x"), k(low)), k(c));
+        }
     }
 
     #[test]

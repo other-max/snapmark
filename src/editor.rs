@@ -36,7 +36,7 @@ use crate::capture::OutputImage;
 use crate::doc::{self, p, Handle, Obj, Rgb, P, PALETTE};
 use crate::config::{State, ToolPref};
 use crate::export;
-use crate::keys::{Action, CtrlAction, Keymap};
+use crate::keys::{Action, CtrlAction, Keymap, PhysicalFix};
 use crate::render::{self, Renderer};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -226,9 +226,12 @@ pub struct Editor {
     /// The composite the current `view` tiles were cut from.
     last_pm: Option<Pixmap>,
     tool: Tool,
+    /// The tool before the current one; right-click on empty space switches back to it.
+    prev_tool: Tool,
     /// Colour and size per tool, indexed like TOOLS; saved between captures.
     prefs: [(Rgb, usize); 8],
     keys: Keymap,
+    keyfix: PhysicalFix,
     emoji: &'static str,
     step_next: u32,
     step_base: u32,
@@ -605,7 +608,10 @@ impl Editor {
             }
             if let Some(oi) = self.hit_obj(q).filter(|&i| matches!(self.objs[i], Obj::Arrow { .. })) {
                 self.add_anchor(oi, q);
+                return;
             }
+            // Anywhere else: back to the previous tool, so two tools are a right-click apart.
+            let _ = self.update_msg(Msg::Tool(self.prev_tool));
             return;
         }
 
@@ -714,6 +720,7 @@ impl Editor {
                     center: q, ch: self.emoji.to_string(), size: EMOJI_PX[size], rot: 0.0,
                     measured: (0.0, 0.0),
                 });
+                self.prev_tool = Tool::Emoji;
                 self.tool = Tool::Select;
             }
         }
@@ -908,6 +915,7 @@ impl Editor {
     fn key(&mut self, key: keyboard::Key, physical: keyboard::key::Physical, mods: keyboard::Modifiers,
         text: Option<String>) -> Task<Msg> {
         use keyboard::Key;
+        let physical = self.keyfix.apply(&key, physical);
         // Cmd on macOS, Ctrl elsewhere.
         let ctrl = mods.command();
         if let Some(ei) = self.editing {
@@ -1084,6 +1092,9 @@ impl Editor {
             Msg::Noop => changed = false,
             Msg::Tool(t) => {
                 self.finish_editing();
+                if t != self.tool {
+                    self.prev_tool = self.tool;
+                }
                 self.tool = t;
                 // Picking a drawing tool lets go of the last object, so the colour and
                 // size buttons now set what this tool draws next.
@@ -1131,6 +1142,9 @@ impl Editor {
             }
             Msg::Emoji(e) => {
                 self.emoji = e;
+                if self.tool != Tool::Emoji {
+                    self.prev_tool = self.tool;
+                }
                 self.tool = Tool::Emoji;
                 changed = false;
             }
@@ -1372,8 +1386,10 @@ impl cosmic::Application for Editor {
             view: None,
             last_pm: None,
             tool: Tool::Arrow,
+            prev_tool: Tool::Select,
             prefs: [(PALETTE[0], 1); 8],
             keys: flags.keys,
+            keyfix: PhysicalFix::default(),
             emoji: EMOJI[0],
             step_next: 1,
             step_base: 1,
