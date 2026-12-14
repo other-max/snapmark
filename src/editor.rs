@@ -199,7 +199,7 @@ enum Drag {
     StepTip { idx: usize, broken: bool },
     Resize { idx: usize, d0: f32, s0: f32 },
     Rotate { idx: usize },
-    /// Double-click held on a text box: becomes an attached arrow once it moves.
+    /// Shift-press on a text box: becomes an attached arrow once it moves.
     PullFrom { text: usize, start: P },
     /// `click_adds`: a click (no movement) on an already-selected arrow adds an anchor.
     Move { idx: usize, start: P, last: P, click_adds: bool },
@@ -644,9 +644,15 @@ impl Editor {
         if let Some(i) = self.hit_obj(q) {
             let was_selected = self.selected == Some(i);
             self.selected = Some(i);
-            if matches!(self.objs[i], Obj::Text { .. }) && double {
-                // Double-click: drag pulls an arrow out of the box, a plain double-click edits.
+            if matches!(self.objs[i], Obj::Text { .. }) && self.mods.shift() {
+                // Shift-drag pulls an arrow out of the box.
                 self.drag = Drag::PullFrom { text: i, start: q };
+                return;
+            }
+            if matches!(self.objs[i], Obj::Text { .. }) && double {
+                // Double-click edits the text.
+                self.snapshot();
+                self.editing = Some(i);
                 return;
             }
             if matches!(self.objs[i], Obj::Text { .. }) && self.tool == Tool::Text {
@@ -861,10 +867,8 @@ impl Editor {
 
     fn release(&mut self) {
         match self.drag {
-            Drag::PullFrom { text, .. } => {
-                // No pull: it was a plain double-click, so edit the text.
-                self.snapshot();
-                self.editing = Some(text);
+            Drag::PullFrom { .. } => {
+                // Shift-click without a pull: the box is just selected.
                 self.drag = Drag::None;
                 return;
             }
