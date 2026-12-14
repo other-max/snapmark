@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.2.0 (2026-12-14)
+
+First public release.
+
+- Linux: installable `.deb` with an app-menu entry and icon; clipboard and notifications
+  are built in, so `wl-clipboard` and `libnotify-bin` are no longer needed.
+- macOS 14+: native menu-bar app with a global shortcut (default ⌘⇧2).
+- HiDPI, fractional scaling and Retina: regions are saved at the monitor's native
+  resolution.
+- Text boxes: move the caret with the arrow keys, Home and End; paste with Ctrl+V.
+- Errors (capture, save, clipboard, config) appear as notifications.
+- A second capture in the same second no longer overwrites the first.
+- Single-key shortcuts fixed on Wayland; right-click on empty space returns to the
+  previous tool; Shift-drag a text box to pull out an attached arrow.
+- Colours 1–8 and `[`/`]` work by key position on any layout.

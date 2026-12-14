@@ -1,5 +1,5 @@
 //! Annotation model: objects, geometry, hit-testing and handles. All coordinates are
-//! image pixels (f32). Nothing here draws; see render.rs.
+//! logical desktop units (f32). Nothing here draws; see render.rs.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct P {
@@ -11,12 +11,25 @@ pub const fn p(x: f32, y: f32) -> P {
     P { x, y }
 }
 
+// Plain methods rather than operator traits: chains like `a.sub(b).rot(r).add(c)` read
+// left to right, which suits the geometry here.
+#[allow(clippy::should_implement_trait)]
 impl P {
-    pub fn add(self, o: P) -> P { p(self.x + o.x, self.y + o.y) }
-    pub fn sub(self, o: P) -> P { p(self.x - o.x, self.y - o.y) }
-    pub fn mul(self, k: f32) -> P { p(self.x * k, self.y * k) }
-    pub fn len(self) -> f32 { self.x.hypot(self.y) }
-    pub fn dist(self, o: P) -> f32 { self.sub(o).len() }
+    pub fn add(self, o: P) -> P {
+        p(self.x + o.x, self.y + o.y)
+    }
+    pub fn sub(self, o: P) -> P {
+        p(self.x - o.x, self.y - o.y)
+    }
+    pub fn mul(self, k: f32) -> P {
+        p(self.x * k, self.y * k)
+    }
+    pub fn len(self) -> f32 {
+        self.x.hypot(self.y)
+    }
+    pub fn dist(self, o: P) -> f32 {
+        self.sub(o).len()
+    }
     pub fn norm(self) -> P {
         let l = self.len();
         if l < 1e-6 { p(1.0, 0.0) } else { self.mul(1.0 / l) }
@@ -55,15 +68,48 @@ pub enum Obj {
     /// `head: false` makes it a plain line.
     /// `from`: the `tid` of a text box the tail is attached to; the tail then sits on
     /// that box's nearest edge midpoint and follows it.
-    Arrow { pts: Vec<P>, color: Rgb, width: f32, head: bool, from: Option<u32> },
+    Arrow {
+        pts: Vec<P>,
+        color: Rgb,
+        width: f32,
+        head: bool,
+        from: Option<u32>,
+    },
     /// Rotatable rectangle. `cross` draws both diagonals (an X-box).
-    Rect { center: P, size: (f32, f32), rot: f32, color: Rgb, width: f32, cross: bool },
+    Rect {
+        center: P,
+        size: (f32, f32),
+        rot: f32,
+        color: Rgb,
+        width: f32,
+        cross: bool,
+    },
     /// Numbered marker with a pointer whose tip is at `tip`.
-    Step { n: u32, center: P, tip: P, color: Rgb, r: f32 },
+    Step {
+        n: u32,
+        center: P,
+        tip: P,
+        color: Rgb,
+        r: f32,
+    },
     /// Text on a filled background. `center` is the box centre; `size` is font px.
     /// `tid`: stable id, so arrows can stay attached across undo/delete.
-    Text { center: P, text: String, size: f32, rot: f32, color: Rgb, measured: (f32, f32), tid: u32 },
-    Emoji { center: P, ch: String, size: f32, rot: f32, measured: (f32, f32) },
+    Text {
+        center: P,
+        text: String,
+        size: f32,
+        rot: f32,
+        color: Rgb,
+        measured: (f32, f32),
+        tid: u32,
+    },
+    Emoji {
+        center: P,
+        ch: String,
+        size: f32,
+        rot: f32,
+        measured: (f32, f32),
+    },
 }
 
 /// What part of an object a handle controls.
@@ -99,7 +145,9 @@ pub fn spline_tagged(pts: &[P]) -> Vec<(P, usize)> {
             let t2 = t * t;
             let t3 = t2 * t;
             let f = |a: f32, b: f32, c: f32, d: f32| {
-                0.5 * ((2.0 * b) + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2
+                0.5 * ((2.0 * b)
+                    + (-a + c) * t
+                    + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2
                     + (-a + 3.0 * b - 3.0 * c + d) * t3)
             };
             out.push((p(f(p0.x, p1.x, p2.x, p3.x), f(p0.y, p1.y, p2.y, p3.y)), i));
@@ -112,7 +160,9 @@ pub fn spline(pts: &[P]) -> Vec<P> {
     spline_tagged(pts).into_iter().map(|(q, _)| q).collect()
 }
 
-pub fn head_len(width: f32) -> f32 { width * 3.2 + 10.0 }
+pub fn head_len(width: f32) -> f32 {
+    width * 3.2 + 10.0
+}
 
 /// Distance from `q` to segment ab, and the parameter t along it.
 pub fn seg_dist(q: P, a: P, b: P) -> (f32, f32) {
@@ -139,9 +189,13 @@ pub fn bend_insert_index(pts: &[P], q: P) -> usize {
 
 // ---------- step marker ----------
 
-pub fn step_default_len(r: f32) -> f32 { r * 2.6 }
+pub fn step_default_len(r: f32) -> f32 {
+    r * 2.6
+}
 /// How far past the default length you must pull before the pointer lets go.
-pub fn step_break_extra(r: f32) -> f32 { r * 2.0 + 24.0 }
+pub fn step_break_extra(r: f32) -> f32 {
+    r * 2.0 + 24.0
+}
 
 /// Sticky pointer: the tip sits at the default length until the drag goes past
 /// default + break distance, then follows the cursor. Returns (tip, broke_free).
@@ -217,13 +271,10 @@ impl Obj {
                 let c = box_corners(*center, *size, *rot);
                 let t = width / 2.0 + tol;
                 let edge = (0..4).any(|i| seg_dist(q, c[i], c[(i + 1) % 4]).0 <= t);
-                let diag = *cross
-                    && (seg_dist(q, c[0], c[2]).0 <= t || seg_dist(q, c[1], c[3]).0 <= t);
+                let diag = *cross && (seg_dist(q, c[0], c[2]).0 <= t || seg_dist(q, c[1], c[3]).0 <= t);
                 edge || diag
             }
-            Obj::Step { center, tip, r, .. } => {
-                q.dist(*center) <= r + tol || seg_dist(q, *center, *tip).0 <= tol + 3.0
-            }
+            Obj::Step { center, tip, r, .. } => q.dist(*center) <= r + tol || seg_dist(q, *center, *tip).0 <= tol + 3.0,
             Obj::Text { .. } | Obj::Emoji { .. } => {
                 let (c, (w, h), r) = box_of(self).unwrap();
                 let l = q.sub(c).rot(-r);
@@ -244,10 +295,46 @@ impl Obj {
         }
     }
 
+    /// Scales every length about the origin (positions, widths, font sizes), to render
+    /// at `k` image pixels per logical unit.
+    pub fn scale(&mut self, k: f32) {
+        match self {
+            Obj::Arrow { pts, width, .. } => {
+                pts.iter_mut().for_each(|q| *q = q.mul(k));
+                *width *= k;
+            }
+            Obj::Rect { center, size, width, .. } => {
+                *center = center.mul(k);
+                *size = (size.0 * k, size.1 * k);
+                *width *= k;
+            }
+            Obj::Step { center, tip, r, .. } => {
+                *center = center.mul(k);
+                *tip = tip.mul(k);
+                *r *= k;
+            }
+            Obj::Text { center, size, measured, .. } | Obj::Emoji { center, size, measured, .. } => {
+                *center = center.mul(k);
+                *size *= k;
+                *measured = (measured.0 * k, measured.1 * k);
+            }
+        }
+    }
+
+    pub fn color(&self) -> Option<Rgb> {
+        match self {
+            Obj::Arrow { color, .. } | Obj::Rect { color, .. } | Obj::Step { color, .. } | Obj::Text { color, .. } => {
+                Some(*color)
+            }
+            Obj::Emoji { .. } => None,
+        }
+    }
+
     pub fn set_color(&mut self, c: Rgb) {
         match self {
-            Obj::Arrow { color, .. } | Obj::Rect { color, .. } | Obj::Step { color, .. }
-            | Obj::Text { color, .. } => *color = c,
+            Obj::Arrow { color, .. } | Obj::Rect { color, .. } | Obj::Step { color, .. } | Obj::Text { color, .. } => {
+                *color = c
+            }
             Obj::Emoji { .. } => {}
         }
     }

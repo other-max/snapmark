@@ -9,8 +9,9 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
 
 ## Install
 
-1. Open the latest **macOS app** run under the repository's *Actions* tab and download the
-   `Snapmark-macos` artifact (or take `Snapmark-macos.zip` from a release).
+1. Download `Snapmark-macos.zip` from the latest
+   [release](https://github.com/other-max/snapmark/releases) (or, for a build of the latest
+   code, the `Snapmark-macos` artifact of the newest *macOS* run under the *Actions* tab).
 2. Unzip it and drag `Snapmark.app` into `/Applications`.
 3. Double-click it. macOS says it can't verify the developer: click **Done**, then open
    **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
@@ -27,13 +28,12 @@ That prompt is from the system and is expected.
 
 ## Configuration
 
-Menu-bar icon → *Open config file* creates `~/.config/snapmark/config.toml` with every
-setting commented out. Quit and reopen Snapmark after editing it.
+Menu-bar icon → *Open config file* creates `~/.config/snapmark/config.toml` from
+[config.example.toml](../config.example.toml), with every setting commented out. Quit and
+reopen Snapmark after editing it. The macOS-only setting is the capture shortcut:
 
 ```toml
 hotkey = "cmd+shift+2"   # e.g. "ctrl+shift+s", "cmd+alt+a"
-save_dir = "~/Pictures/Screenshots"
-left_handed = false
 ```
 
 ## Signing, and why permissions can reset
@@ -93,8 +93,7 @@ profile: if your organisation blocks Screen Recording for unapproved apps, or on
 approved apps run, Snapmark can't work until IT allows it. `sudo profiles show` lists the
 installed profiles.
 
-## Known limitations
+## Resolution
 
-- Captures are taken at the display's size in points, so on a Retina display the image
-  is half the native resolution (the same size you see it, which suits email; slightly
-  soft when zoomed in).
+Captures are taken at each display's native pixels, so a region on a Retina display is
+saved at twice its size in points, as sharp as it looks on screen.

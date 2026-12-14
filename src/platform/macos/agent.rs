@@ -39,7 +39,9 @@ fn tray_icon() -> Icon {
     let stroke = Stroke { width: 3.0, line_cap: LineCap::Round, ..Default::default() };
     let mut pb = PathBuilder::new();
     // Corner brackets of a selection.
-    for (x, y, dx, dy) in [(5.0, 5.0, 1.0, 1.0), (31.0, 5.0, -1.0, 1.0), (5.0, 31.0, 1.0, -1.0), (31.0, 31.0, -1.0, -1.0)] {
+    for (x, y, dx, dy) in
+        [(5.0, 5.0, 1.0, 1.0), (31.0, 5.0, -1.0, 1.0), (5.0, 31.0, 1.0, -1.0), (31.0, 31.0, -1.0, -1.0)]
+    {
         pb.move_to(x + 8.0 * dx, y);
         pb.line_to(x, y);
         pb.line_to(x, y + 8.0 * dy);
@@ -83,7 +85,7 @@ fn shoot(running: &Mutex<Option<Child>>) {
 }
 
 pub fn run(config: &Config) {
-    let mtm = MainThreadMarker::new().expect("the agent must run on the main thread");
+    let Some(mtm) = MainThreadMarker::new() else { fail("Snapmark failed to start", &"not on the main thread") };
     let app = NSApplication::sharedApplication(mtm);
     // Menu-bar only: no Dock icon, no app menu.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -96,7 +98,7 @@ pub fn run(config: &Config) {
             DEFAULT_HOTKEY.parse().ok()
         }
     };
-    let manager = GlobalHotKeyManager::new().expect("hotkey manager");
+    let manager = GlobalHotKeyManager::new().unwrap_or_else(|e| fail("Snapmark can't watch for its shortcut", &e));
     let mut hotkey_id = None;
     if let Some(h) = hotkey {
         match manager.register(h) {
@@ -128,47 +130,62 @@ pub fn run(config: &Config) {
         .with_tooltip("Snapmark")
         .with_menu(Box::new(menu))
         .build()
-        .expect("menu-bar icon");
+        .unwrap_or_else(|e| fail("Snapmark can't add its menu-bar icon", &e));
 
     // Ask for Screen Recording up front, so the first shortcut press just works.
     if !capture::has_permission() {
         capture::request_permission();
     }
 
+    // Both handlers run on the main thread as AppKit delivers the events; anything slow
+    // goes to a thread of its own.
     let running: Arc<Mutex<Option<Child>>> = Arc::default();
-    let (shot_id, settings_id, config_id, quit_id) =
-        (shot_item.id().clone(), settings_item.id().clone(), config_item.id().clone(), quit_item.id().clone());
     {
         let running = running.clone();
-        std::thread::spawn(move || loop {
-            if let Ok(ev) = GlobalHotKeyEvent::receiver().recv_timeout(Duration::from_millis(50)) {
-                if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed {
-                    shoot(&running);
-                }
+        GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
+            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed {
+                shoot(&running);
             }
-            while let Ok(ev) = MenuEvent::receiver().try_recv() {
-                if ev.id == shot_id {
-                    // Let the menu close before the screen is frozen.
-                    std::thread::sleep(Duration::from_millis(250));
-                    shoot(&running);
-                } else if ev.id == settings_id {
-                    open_screen_recording_settings();
-                } else if ev.id == config_id {
-                    let path = crate::config::path();
-                    if !path.exists() {
-                        if let Some(dir) = path.parent() {
-                            let _ = std::fs::create_dir_all(dir);
-                        }
-                        let _ = std::fs::write(&path, crate::config::TEMPLATE);
-                    }
-                    let _ = Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
-                } else if ev.id == quit_id {
-                    std::process::exit(0);
-                }
-            }
-        });
+        }));
     }
+    let (shot_id, settings_id, config_id, quit_id) =
+        (shot_item.id().clone(), settings_item.id().clone(), config_item.id().clone(), quit_item.id().clone());
+    MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
+        if ev.id == shot_id {
+            let running = running.clone();
+            std::thread::spawn(move || {
+                // Let the menu close before the screen is frozen.
+                std::thread::sleep(Duration::from_millis(250));
+                shoot(&running);
+            });
+        } else if ev.id == settings_id {
+            open_screen_recording_settings();
+        } else if ev.id == config_id {
+            open_config();
+        } else if ev.id == quit_id {
+            std::process::exit(0);
+        }
+    })));
     app.run();
+}
+
+/// Opens the config file in the default text editor, creating it from the commented
+/// example first if there is none.
+fn open_config() {
+    let path = crate::config::path();
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(&path, crate::config::TEMPLATE);
+    }
+    let _ = Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
+}
+
+/// Startup failed in a way the app can't run without: say so and quit.
+fn fail(what: &str, err: &dyn std::fmt::Display) -> ! {
+    crate::platform::report_error(what, err);
+    std::process::exit(1);
 }
 
 /// "cmd+shift+2" → "⌘⇧2" for the menu.

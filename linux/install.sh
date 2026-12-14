@@ -4,8 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/install.sh | bash
 #   linux/install.sh path/to/snapmark-linux-amd64.deb     # install a .deb you already have
 #
-# Installs /usr/bin/snapmark, an app-menu entry and an icon. No other packages needed. An old hand-installed ~/.local/bin/snapmark becomes a link to
-# /usr/bin/snapmark, so keyboard shortcuts that point at it keep working.
+# Installs /usr/bin/snapmark, an app-menu entry and an icon; no other packages are
+# needed. Run it again to update.
 set -euo pipefail
 
 URL=https://github.com/other-max/snapmark/releases/latest/download/snapmark-linux-amd64.deb
@@ -28,12 +28,5 @@ else
 fi
 
 sudo apt-get install -y "$DEB"
-
-OLD="$HOME/.local/bin/snapmark"
-if [ -f "$OLD" ] && [ ! -L "$OLD" ]; then
-  rm "$OLD"
-  ln -s /usr/bin/snapmark "$OLD"
-  echo "Replaced the hand-built $OLD with a link to /usr/bin/snapmark"
-fi
 
 echo "Installed: $(dpkg-query -W -f='snapmark ${Version}' snapmark)"

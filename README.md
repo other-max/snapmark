@@ -1,10 +1,25 @@
 # snapmark
 
-Region screenshots with in-place annotation for the COSMIC desktop (Pop!_OS 24.04, Wayland) and macOS 14+.
+Region screenshots with in-place annotation, for Wayland desktops (built on COSMIC, Pop!_OS 24.04)
+and macOS 14+.
 
 Press your shortcut: every monitor freezes and dims. Drag a region, annotate right on
 top of it, press Enter. The result is saved as a timestamped PNG with a soft,
 transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
+
+![Every kind of annotation, as exported](docs/annotations.png)
+
+## Does it run on my desktop?
+
+| Desktop | Status |
+|---|---|
+| COSMIC (Pop!_OS 24.04 and later) | Supported; this is where it's used daily. |
+| macOS 14 (Sonoma) or later | Supported; Apple Silicon and Intel. |
+| Other Wayland compositors | Needs `ext-image-copy-capture-v1` and `wlr-layer-shell` (wlroots-based compositors such as Sway may work; untested). |
+| GNOME, KDE Plasma, X11, Windows | Not supported: they lack the capture protocol. Snapmark shows a "Capture failed" notification. |
+
+HiDPI and fractional scaling are supported: a region on a 200% or Retina monitor is saved at
+its native resolution. Rotated monitors are not supported yet.
 
 ## Features
 
@@ -12,7 +27,7 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 - **Arrows and lines**: right-click the shaft to add a bend anchor (right-click an anchor to remove it); drag an anchor to bend, drag the shaft to move. Anchors show on hover and never appear in the export.
 - **Boxes and X-boxes** (box with both diagonals): corner resize, rotate handle.
 - **Step markers**: auto-numbered; the pointer sticks at a default length until you pull past it. The step-number controls appear only while the step tool or a step marker is selected; `Q`/`W` or `[`/`]` change the number.
-- **Text** on a coloured field: 4-corner resize (also while typing), rotate; S/M/L snap back to presets. Double-click a text box to edit it; Shift-drag it to pull out an arrow whose tail stays attached to the box.
+- **Text** on a coloured field: 4-corner resize (also while typing), rotate; S/M/L snap back to presets. Click a text box with the text tool (or double-click it) to edit it; Shift-drag it to pull out an arrow whose tail stays attached to the box.
 - **Emoji** pack: 4-corner resize, rotate; S/M/L snap back to presets.
 - Each tool remembers its own colour and S/M/L size, across captures too (kept in `~/.local/state/snapmark/state.toml`).
 - **Right-click** empty space to switch back to the previous tool, so two tools are always a click apart.
@@ -22,7 +37,9 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 ## Keys
 
 Every shortcut sits on the left half of the keyboard so the right hand stays on the mouse.
-Keys are matched by position, so they stay put on non-QWERTY layouts.
+The single-key shortcuts, colours 1–8 and `[`/`]` are matched by key position, so they stay
+put on non-QWERTY layouts (on AZERTY, colours need no Shift). The Ctrl shortcuts follow your
+layout's letters, as in other apps.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
@@ -51,13 +68,9 @@ copy_save = "Space"
 step = "Shift+S"
 ```
 
-## How it works
-
-- Capture: `ext-image-copy-capture-v1` directly (no portal round-trip, ~80 ms for three 1440p monitors).
-- Overlay: one layer-shell surface per monitor via libcosmic.
-- Rendering: tiny-skia + cosmic-text; the same renderer draws the on-screen view and the export.
-- Clipboard: built in via wl-clipboard-rs; a background `snapmark --serve-clipboard` process serves each copy (the file path first, then the image, so the path sits one entry back in clipboard history).
-- Notifications: built in, over D-Bus.
+**While typing** in a text box: ←/→ move the caret, Home/End jump to the line's ends,
+Backspace/Delete remove a character, Enter starts a new line, Ctrl+V pastes, Esc or a click
+outside finishes, and Ctrl+Enter copies and saves.
 
 ## Install (Linux)
 
@@ -69,60 +82,54 @@ curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/ins
 
 This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
 (asking for your password): `/usr/bin/snapmark` and an app-menu entry with an icon. Nothing
-else is needed: the clipboard and notifications are built in. Run the same line again to update;
-`sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a release (or
-from the latest *Linux package* run in GitHub Actions) and run `sudo apt install ./snapmark-linux-amd64.deb`.
+else is needed: the clipboard and notifications are built in. Run the same line again to
+update; `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
+[release](https://github.com/other-max/snapmark/releases) and run
+`sudo apt install ./snapmark-linux-amd64.deb`.
 
-Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. Needs a
-Wayland compositor offering `ext-image-copy-capture-v1`, `wlr-layer-shell` and a data-control
-protocol for the clipboard (cosmic-comp does). If data control is missing, Snapmark falls back
-to `wl-copy` when `wl-clipboard` is installed.
+Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. If your
+compositor lacks the clipboard's data-control protocol, Snapmark falls back to `wl-copy`
+when `wl-clipboard` is installed.
 
-### Build from source
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Only needed if you want to build it yourself. Requires Rust and these headers:
+## Install (macOS)
 
-```sh
-sudo apt install libxkbcommon-dev libwayland-dev libudev-dev libinput-dev libdbus-1-dev libfontconfig-dev libfreetype-dev
-```
-
-```sh
-cargo build --release
-install -m755 target/release/snapmark ~/.local/bin/
-cargo install cargo-deb && cargo deb   # or build the .deb: target/debian/snapmark_*.deb
-```
-
-## macOS
-
-Download `Snapmark-macos.zip` from the latest *macOS app* run in GitHub Actions (or a
-release), unzip, and move `Snapmark.app` to `/Applications` (or `~/Applications` without
-admin rights). No Homebrew or Xcode needed. See [macos/README.md](macos/README.md) for
-first-run steps, permissions and signing.
+Download `Snapmark-macos.zip` from the latest
+[release](https://github.com/other-max/snapmark/releases), unzip, and move `Snapmark.app` to
+`/Applications` (or `~/Applications` without admin rights). No Homebrew or Xcode needed.
+See [macos/README.md](macos/README.md) for first-run steps, permissions and signing.
 
 On macOS Snapmark lives in the menu bar. **⌘⇧2** starts a capture (change it with
 `hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
 ## Configuration
 
-`~/.config/snapmark/config.toml` (all optional):
+Settings live in `~/.config/snapmark/config.toml`; every one is optional.
+[config.example.toml](config.example.toml) lists them all with their defaults: where
+screenshots are saved, left-handed keys, the macOS shortcut, your own keys, and the shadow.
+`SNAPMARK_DIR` overrides the save folder. A setting Snapmark doesn't know is reported in a
+notification, so typos don't fail silently.
 
-```toml
-save_dir = "~/Pictures/Screenshots"
-left_handed = false
+When you save, Linux gets the file's path on the clipboard first and then the image: paste
+gives the image, and the path sits one entry back in your clipboard history.
 
-[shadow]
-enabled = true
-radius = 22
-offset_y = 9
-opacity = 0.55
-```
+## How it works
 
-`SNAPMARK_DIR` overrides `save_dir`. `snapmark --render-test out.png` renders a sample of every annotation.
+- Capture: `ext-image-copy-capture-v1` directly on Wayland (no portal round-trip, about
+  80 ms for three 1440p monitors); ScreenCaptureKit on macOS.
+- Overlay: one layer-shell surface per monitor via libcosmic (one borderless window per
+  display on macOS).
+- Rendering: tiny-skia and cosmic-text; the same renderer draws the on-screen view and the
+  export, so they always match.
+- Clipboard: built in. On Wayland a background `snapmark --serve-clipboard` process keeps
+  each copy available after Snapmark closes, as `wl-copy` does.
 
-## Limitations
+## Contributing
 
-Assumes 100% scale, unrotated monitors.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+building, testing and how the code is laid out.
 
 ## License
 
-MIT
+[MIT](LICENSE)

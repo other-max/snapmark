@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use cosmic::iced::keyboard::Key;
 use cosmic::iced::keyboard::key::{Code, Named, Physical};
 
-use crate::editor::Tool;
+use crate::tools::{TOOLS, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -38,16 +38,9 @@ pub enum CtrlAction {
 /// A key position plus whether Shift is held.
 pub type Chord = (Code, bool);
 
+/// Single-key shortcuts besides the tools (whose keys are in `tools::TOOLS`):
 /// (config name, action, default left-hand key, needs Shift).
-const DEFAULTS: [(&str, Action, Code, bool); 17] = [
-    ("select", Action::Tool(Tool::Select), Code::KeyV, false),
-    ("arrow", Action::Tool(Tool::Arrow), Code::KeyA, false),
-    ("line", Action::Tool(Tool::Line), Code::KeyS, false),
-    ("box", Action::Tool(Tool::Rect), Code::KeyB, false),
-    ("xbox", Action::Tool(Tool::XBox), Code::KeyX, false),
-    ("step", Action::Tool(Tool::Step), Code::KeyC, false),
-    ("text", Action::Tool(Tool::Text), Code::KeyT, false),
-    ("emoji", Action::Tool(Tool::Emoji), Code::KeyE, false),
+const OTHER: [(&str, Action, Code, bool); 9] = [
     ("smaller", Action::Smaller, Code::KeyD, false),
     ("bigger", Action::Bigger, Code::KeyF, false),
     ("next_color", Action::NextColor, Code::KeyR, false),
@@ -58,6 +51,11 @@ const DEFAULTS: [(&str, Action, Code, bool); 17] = [
     ("copy", Action::Copy, Code::KeyZ, false),
     ("copy_save", Action::CopySave, Code::KeyZ, true),
 ];
+
+/// Every single-key shortcut: (config name, action, default left-hand key, needs Shift).
+fn defaults() -> Vec<(&'static str, Action, Code, bool)> {
+    TOOLS.iter().map(|t| (t.name, Action::Tool(t.tool), t.key, false)).chain(OTHER).collect()
+}
 
 /// Ctrl+key shortcuts, left-hand layout: these are the usual ones and always work.
 const LEFT_CTRL: [(CtrlAction, Code, bool); 4] = [
@@ -71,13 +69,33 @@ const LEFT_CTRL: [(CtrlAction, Code, bool); 4] = [
 pub fn mirror(c: Code) -> Code {
     use Code::*;
     const PAIRS: [(Code, Code); 15] = [
-        (KeyQ, KeyP), (KeyW, KeyO), (KeyE, KeyI), (KeyR, KeyU), (KeyT, KeyY),
-        (KeyA, Semicolon), (KeyS, KeyL), (KeyD, KeyK), (KeyF, KeyJ), (KeyG, KeyH),
-        (KeyZ, Slash), (KeyX, Period), (KeyC, Comma), (KeyV, KeyM), (KeyB, KeyN),
+        (KeyQ, KeyP),
+        (KeyW, KeyO),
+        (KeyE, KeyI),
+        (KeyR, KeyU),
+        (KeyT, KeyY),
+        (KeyA, Semicolon),
+        (KeyS, KeyL),
+        (KeyD, KeyK),
+        (KeyF, KeyJ),
+        (KeyG, KeyH),
+        (KeyZ, Slash),
+        (KeyX, Period),
+        (KeyC, Comma),
+        (KeyV, KeyM),
+        (KeyB, KeyN),
     ];
     PAIRS
         .iter()
-        .find_map(|&(a, b)| if a == c { Some(b) } else if b == c { Some(a) } else { None })
+        .find_map(|&(a, b)| {
+            if a == c {
+                Some(b)
+            } else if b == c {
+                Some(a)
+            } else {
+                None
+            }
+        })
         .unwrap_or(c)
 }
 
@@ -85,19 +103,95 @@ pub fn mirror(c: Code) -> Code {
 const EVDEV: [Option<Code>; 89] = {
     use Code::*;
     [
-        None, Some(Escape), Some(Digit1), Some(Digit2), Some(Digit3), Some(Digit4), Some(Digit5),
-        Some(Digit6), Some(Digit7), Some(Digit8), Some(Digit9), Some(Digit0), Some(Minus), Some(Equal),
-        Some(Backspace), Some(Tab), Some(KeyQ), Some(KeyW), Some(KeyE), Some(KeyR), Some(KeyT), Some(KeyY),
-        Some(KeyU), Some(KeyI), Some(KeyO), Some(KeyP), Some(BracketLeft), Some(BracketRight), Some(Enter),
-        Some(ControlLeft), Some(KeyA), Some(KeyS), Some(KeyD), Some(KeyF), Some(KeyG), Some(KeyH), Some(KeyJ),
-        Some(KeyK), Some(KeyL), Some(Semicolon), Some(Quote), Some(Backquote), Some(ShiftLeft), Some(Backslash),
-        Some(KeyZ), Some(KeyX), Some(KeyC), Some(KeyV), Some(KeyB), Some(KeyN), Some(KeyM), Some(Comma),
-        Some(Period), Some(Slash), Some(ShiftRight), Some(NumpadMultiply), Some(AltLeft), Some(Space),
-        Some(CapsLock), Some(F1), Some(F2), Some(F3), Some(F4), Some(F5), Some(F6), Some(F7), Some(F8),
-        Some(F9), Some(F10), Some(NumLock), Some(ScrollLock), Some(Numpad7), Some(Numpad8), Some(Numpad9),
-        Some(NumpadSubtract), Some(Numpad4), Some(Numpad5), Some(Numpad6), Some(NumpadAdd), Some(Numpad1),
-        Some(Numpad2), Some(Numpad3), Some(Numpad0), Some(NumpadDecimal), None, None, Some(IntlBackslash),
-        Some(F11), Some(F12),
+        None,
+        Some(Escape),
+        Some(Digit1),
+        Some(Digit2),
+        Some(Digit3),
+        Some(Digit4),
+        Some(Digit5),
+        Some(Digit6),
+        Some(Digit7),
+        Some(Digit8),
+        Some(Digit9),
+        Some(Digit0),
+        Some(Minus),
+        Some(Equal),
+        Some(Backspace),
+        Some(Tab),
+        Some(KeyQ),
+        Some(KeyW),
+        Some(KeyE),
+        Some(KeyR),
+        Some(KeyT),
+        Some(KeyY),
+        Some(KeyU),
+        Some(KeyI),
+        Some(KeyO),
+        Some(KeyP),
+        Some(BracketLeft),
+        Some(BracketRight),
+        Some(Enter),
+        Some(ControlLeft),
+        Some(KeyA),
+        Some(KeyS),
+        Some(KeyD),
+        Some(KeyF),
+        Some(KeyG),
+        Some(KeyH),
+        Some(KeyJ),
+        Some(KeyK),
+        Some(KeyL),
+        Some(Semicolon),
+        Some(Quote),
+        Some(Backquote),
+        Some(ShiftLeft),
+        Some(Backslash),
+        Some(KeyZ),
+        Some(KeyX),
+        Some(KeyC),
+        Some(KeyV),
+        Some(KeyB),
+        Some(KeyN),
+        Some(KeyM),
+        Some(Comma),
+        Some(Period),
+        Some(Slash),
+        Some(ShiftRight),
+        Some(NumpadMultiply),
+        Some(AltLeft),
+        Some(Space),
+        Some(CapsLock),
+        Some(F1),
+        Some(F2),
+        Some(F3),
+        Some(F4),
+        Some(F5),
+        Some(F6),
+        Some(F7),
+        Some(F8),
+        Some(F9),
+        Some(F10),
+        Some(NumLock),
+        Some(ScrollLock),
+        Some(Numpad7),
+        Some(Numpad8),
+        Some(Numpad9),
+        Some(NumpadSubtract),
+        Some(Numpad4),
+        Some(Numpad5),
+        Some(Numpad6),
+        Some(NumpadAdd),
+        Some(Numpad1),
+        Some(Numpad2),
+        Some(Numpad3),
+        Some(Numpad0),
+        Some(NumpadDecimal),
+        None,
+        None,
+        Some(IntlBackslash),
+        Some(F11),
+        Some(F12),
     ]
 };
 
@@ -116,11 +210,15 @@ const MODIFIER_CODES: [Code; 5] = [Code::ShiftLeft, Code::ShiftRight, Code::Cont
 /// as `;`, A as U, and Shift as G. The modifier keys say which case we're in (their
 /// logical name is never wrong), and so do Space, Enter, Tab, Backspace and Escape, so if
 /// libcosmic gets fixed this stops correcting at the first such key.
+///
+/// Seen with libcosmic b713738 (pinned in Cargo.toml). Not yet reported upstream; once it
+/// is, link the issue here, and drop this when a fixed libcosmic is pinned.
 #[derive(Clone, Debug)]
 pub struct PhysicalFix {
     low_by_8: bool,
 }
 
+#[allow(clippy::derivable_impls)] // derivable on macOS only, where cfg! is false
 impl Default for PhysicalFix {
     fn default() -> Self {
         // The bug is in the Wayland path only; macOS goes through winit, which is right.
@@ -174,17 +272,67 @@ const CMD: &str = "Ctrl+";
 const NAMES: [(&str, Code); 61] = {
     use Code::*;
     [
-        ("A", KeyA), ("B", KeyB), ("C", KeyC), ("D", KeyD), ("E", KeyE), ("F", KeyF), ("G", KeyG),
-        ("H", KeyH), ("I", KeyI), ("J", KeyJ), ("K", KeyK), ("L", KeyL), ("M", KeyM), ("N", KeyN),
-        ("O", KeyO), ("P", KeyP), ("Q", KeyQ), ("R", KeyR), ("S", KeyS), ("T", KeyT), ("U", KeyU),
-        ("V", KeyV), ("W", KeyW), ("X", KeyX), ("Y", KeyY), ("Z", KeyZ),
-        ("0", Digit0), ("1", Digit1), ("2", Digit2), ("3", Digit3), ("4", Digit4),
-        ("5", Digit5), ("6", Digit6), ("7", Digit7), ("8", Digit8), ("9", Digit9),
-        (";", Semicolon), ("/", Slash), (".", Period), (",", Comma), ("'", Quote),
-        ("[", BracketLeft), ("]", BracketRight), ("-", Minus), ("=", Equal), ("`", Backquote),
-        ("\\", Backslash), ("Space", Space), ("Tab", Tab),
-        ("F1", F1), ("F2", F2), ("F3", F3), ("F4", F4), ("F5", F5), ("F6", F6),
-        ("F7", F7), ("F8", F8), ("F9", F9), ("F10", F10), ("F11", F11), ("F12", F12),
+        ("A", KeyA),
+        ("B", KeyB),
+        ("C", KeyC),
+        ("D", KeyD),
+        ("E", KeyE),
+        ("F", KeyF),
+        ("G", KeyG),
+        ("H", KeyH),
+        ("I", KeyI),
+        ("J", KeyJ),
+        ("K", KeyK),
+        ("L", KeyL),
+        ("M", KeyM),
+        ("N", KeyN),
+        ("O", KeyO),
+        ("P", KeyP),
+        ("Q", KeyQ),
+        ("R", KeyR),
+        ("S", KeyS),
+        ("T", KeyT),
+        ("U", KeyU),
+        ("V", KeyV),
+        ("W", KeyW),
+        ("X", KeyX),
+        ("Y", KeyY),
+        ("Z", KeyZ),
+        ("0", Digit0),
+        ("1", Digit1),
+        ("2", Digit2),
+        ("3", Digit3),
+        ("4", Digit4),
+        ("5", Digit5),
+        ("6", Digit6),
+        ("7", Digit7),
+        ("8", Digit8),
+        ("9", Digit9),
+        (";", Semicolon),
+        ("/", Slash),
+        (".", Period),
+        (",", Comma),
+        ("'", Quote),
+        ("[", BracketLeft),
+        ("]", BracketRight),
+        ("-", Minus),
+        ("=", Equal),
+        ("`", Backquote),
+        ("\\", Backslash),
+        ("Space", Space),
+        ("Tab", Tab),
+        ("F1", F1),
+        ("F2", F2),
+        ("F3", F3),
+        ("F4", F4),
+        ("F5", F5),
+        ("F6", F6),
+        ("F7", F7),
+        ("F8", F8),
+        ("F9", F9),
+        ("F10", F10),
+        ("F11", F11),
+        ("F12", F12),
     ]
 };
 
@@ -220,13 +368,12 @@ impl Keymap {
     /// config. A rebound key is taken away from whatever action had it before.
     /// Returns the keymap and a warning for each entry it couldn't use.
     pub fn new(left_handed: bool, overrides: &BTreeMap<String, String>) -> (Keymap, Vec<String>) {
-        let mut binds: Vec<(Action, Chord)> = DEFAULTS
-            .iter()
-            .map(|&(_, a, c, s)| (a, (if left_handed { mirror(c) } else { c }, s)))
-            .collect();
+        let defaults = defaults();
+        let mut binds: Vec<(Action, Chord)> =
+            defaults.iter().map(|&(_, a, c, s)| (a, (if left_handed { mirror(c) } else { c }, s))).collect();
         let mut warnings = Vec::new();
         for (name, key) in overrides {
-            let Some(&(_, action, _, _)) = DEFAULTS.iter().find(|d| d.0 == name) else {
+            let Some(&(_, action, _, _)) = defaults.iter().find(|d| d.0 == name) else {
                 warnings.push(format!("unknown action \"{name}\" in [keys]"));
                 continue;
             };
@@ -286,7 +433,7 @@ mod tests {
     fn left_layout_is_on_the_left_half() {
         use Code::*;
         let left = [KeyQ, KeyW, KeyE, KeyR, KeyT, KeyA, KeyS, KeyD, KeyF, KeyG, KeyZ, KeyX, KeyC, KeyV, KeyB];
-        let codes = DEFAULTS.iter().map(|d| d.2).chain(LEFT_CTRL.iter().map(|b| b.1));
+        let codes = defaults().into_iter().map(|d| d.2).chain(LEFT_CTRL.iter().map(|b| b.1));
         for c in codes {
             assert!(left.contains(&c), "{c:?} is not a left-hand key");
         }
@@ -294,8 +441,9 @@ mod tests {
 
     #[test]
     fn no_duplicate_defaults() {
-        for (i, a) in DEFAULTS.iter().enumerate() {
-            for b in &DEFAULTS[i + 1..] {
+        let all = defaults();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
                 assert!(!(a.2 == b.2 && a.3 == b.3), "{} and {} share a key", a.0, b.0);
             }
         }
@@ -314,7 +462,7 @@ mod tests {
         assert_eq!(left.action(&k(Code::Slash), true), Some(Action::CopySave));
         assert_eq!(left.ctrl_action(&k(Code::Slash), true), Some(CtrlAction::Redo));
         assert_eq!(right.ctrl_action(&k(Code::Slash), true), None);
-        for d in DEFAULTS {
+        for d in defaults() {
             assert_eq!(mirror(mirror(d.2)), d.2);
             assert_ne!(mirror(d.2), d.2);
         }
@@ -377,7 +525,7 @@ mod tests {
         g.apply(&Key::Named(Named::Escape), Physical::Unidentified(cosmic::iced::keyboard::key::NativeCode::Xkb(0)));
         assert_eq!(g.apply(&ch("v"), k(Code::Semicolon)), k(Code::KeyV));
         // Every default key survives the round trip.
-        for c in DEFAULTS.iter().flat_map(|d| [d.2, mirror(d.2)]) {
+        for c in defaults().iter().flat_map(|d| [d.2, mirror(d.2)]) {
             let low = EVDEV[EVDEV.iter().position(|x| *x == Some(c)).unwrap() - 8].unwrap();
             assert_eq!(f.apply(&ch("x"), k(low)), k(c));
         }

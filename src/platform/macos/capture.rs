@@ -1,37 +1,26 @@
 //! Screen capture on macOS through ScreenCaptureKit (macOS 14+).
 //!
-//! Each display is captured at its size in points, so one image pixel is one unit of the
-//! overlay's coordinate space, as on Linux at 100% scale. ScreenCaptureKit does the
-//! downscaling on Retina displays.
+//! Each display is captured at its native pixel size (twice its size in points on a
+//! Retina display); `OutputImage::scale` says how many pixels make one point.
 
 use std::ptr::NonNull;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use block2::RcBlock;
-use objc2::rc::Retained;
 use objc2::AnyThread;
+use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGImage, CGImageAlphaInfo,
-    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGImage,
+    CGImageAlphaInfo, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent, SCStreamConfiguration,
 };
 
-/// One captured display: tightly packed RGBA8, `width * height * 4` bytes.
-pub struct OutputImage {
-    #[allow(dead_code)] // Wayland matches outputs by name; here `pos` comes with the image.
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-    /// Top-left corner in global desktop coordinates (points, origin at the main
-    /// display's top-left corner, y down).
-    pub pos: Option<(f32, f32)>,
-}
+use crate::platform::OutputImage;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -100,34 +89,28 @@ fn to_rgba(img: &CGImage, w: usize, h: usize) -> Result<Vec<u8>, String> {
     // Byte order default + premultiplied-last = R, G, B, A in memory. Screens are opaque,
     // so premultiplied and straight alpha are the same here.
     let info = CGImageAlphaInfo::PremultipliedLast.0;
-    let ctx = unsafe {
-        CGBitmapContextCreate(buf.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), info)
-    }
-    .ok_or("could not create a bitmap context")?;
-    CGContext::draw_image(
-        Some(&ctx),
-        CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64, h as f64)),
-        Some(img),
-    );
+    let ctx = unsafe { CGBitmapContextCreate(buf.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), info) }
+        .ok_or("could not create a bitmap context")?;
+    CGContext::draw_image(Some(&ctx), CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w as f64, h as f64)), Some(img));
     drop(ctx);
     Ok(buf)
 }
 
 /// Captures every display.
 pub fn capture_all() -> Result<Vec<OutputImage>, String> {
-    let content = shareable_content().map_err(|e| {
-        if has_permission() {
-            e
-        } else {
-            format!("Screen Recording permission is off ({e})")
-        }
-    })?;
+    let content = shareable_content()
+        .map_err(|e| if has_permission() { e } else { format!("Screen Recording permission is off ({e})") })?;
     let displays = unsafe { content.displays() };
     let mut out = Vec::new();
     for display in displays.iter() {
         let id = unsafe { display.displayID() };
         let b = CGDisplayBounds(id);
-        let (w, h) = (b.size.width.round().max(1.0) as usize, b.size.height.round().max(1.0) as usize);
+        // Native pixels: the display mode's pixel width over its width in points.
+        let pts_w = b.size.width.max(1.0);
+        let px_w = CGDisplayCopyDisplayMode(id).map_or(0, |m| CGDisplayMode::pixel_width(Some(&m)));
+        let scale = if px_w > 0 { (px_w as f64 / pts_w).max(1.0) } else { 1.0 };
+        let w = (b.size.width * scale).round().max(1.0) as usize;
+        let h = (b.size.height * scale).round().max(1.0) as usize;
         let img = screenshot(&display, w, h)?;
         let rgba = to_rgba(&img, w, h)?;
         out.push(OutputImage {
@@ -136,6 +119,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             height: h as u32,
             rgba,
             pos: Some((b.origin.x as f32, b.origin.y as f32)),
+            scale: Some(scale as f32),
         });
     }
     if out.is_empty() {

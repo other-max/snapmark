@@ -1,0 +1,28 @@
+# Snapmark settings: ~/.config/snapmark/config.toml
+# Every setting is optional; remove the # to change one.
+# On macOS, quit and reopen Snapmark after editing.
+
+# Where screenshots are saved. The SNAPMARK_DIR environment variable overrides it.
+# save_dir = "~/Pictures/Screenshots"
+
+# Mouse in your left hand? Moves the single-key shortcuts to the right half.
+# left_handed = false
+
+# macOS only: the global shortcut that starts a capture.
+# (On Linux, bind `snapmark` to a key in your desktop's keyboard settings.)
+# hotkey = "cmd+shift+2"
+
+# Rebind any single-key shortcut: action = key. Actions: select, arrow, line, box,
+# xbox, step, text, emoji, smaller, bigger, next_color, prev_color, step_down,
+# step_up, delete, copy, copy_save. Keys: a letter, digit, ; / . , ' [ ] - = ` \,
+# Space, Tab or F1-F12, optionally with "Shift+".
+# [keys]
+# copy_save = "Space"
+# step = "Shift+S"
+
+# The soft shadow around the saved image.
+# [shadow]
+# enabled = true
+# radius = 22      # blur, in pixels
+# offset_y = 9     # how far it drops, in pixels
+# opacity = 0.55   # 0 to 1

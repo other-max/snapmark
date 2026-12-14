@@ -1,15 +1,18 @@
 //! Direct screen capture through ext-image-copy-capture-v1 (no portal).
 //!
 //! Uses its own Wayland connection so it stays independent of the overlay UI.
-//! Each output is captured into an RGBA image tagged with the output's name.
+//! Each output is captured into an RGBA image tagged with the output's name. Its position
+//! and scale come later, with the output's info in the overlay (editor::add_surface).
 
 use std::os::fd::AsFd;
 
 use memmap2::MmapMut;
+
+use crate::platform::OutputImage;
 use wayland_client::{
-    globals::{registry_queue_init, GlobalListContents},
-    protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool},
     Connection, Dispatch, QueueHandle, WEnum,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool},
 };
 use wayland_protocols::ext::{
     image_capture_source::v1::client::{
@@ -22,17 +25,6 @@ use wayland_protocols::ext::{
         ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
     },
 };
-
-/// One captured output: tightly packed RGBA8, `width * height * 4` bytes.
-pub struct OutputImage {
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-    /// Top-left corner in global desktop coordinates, when the capture knows it.
-    /// On Wayland it arrives later with the output's info, so this stays None.
-    pub pos: Option<(f32, f32)>,
-}
 
 #[derive(Default)]
 struct OutputSlot {
@@ -55,25 +47,21 @@ struct State {
 
 pub fn capture_all() -> Result<Vec<OutputImage>, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("wayland connect: {e}"))?;
-    let (globals, mut queue) =
-        registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
+    let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
     let qh = queue.handle();
     let mut state = State::default();
 
     let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).map_err(|e| format!("wl_shm: {e}"))?;
-    let source_mgr: ExtOutputImageCaptureSourceManagerV1 = globals
-        .bind(&qh, 1..=1, ())
-        .map_err(|e| format!("ext_output_image_capture_source_manager_v1 missing: {e}"))?;
-    let copy_mgr: ExtImageCopyCaptureManagerV1 = globals
-        .bind(&qh, 1..=1, ())
-        .map_err(|e| format!("ext_image_copy_capture_manager_v1 missing: {e}"))?;
+    let source_mgr: ExtOutputImageCaptureSourceManagerV1 =
+        globals.bind(&qh, 1..=1, ()).map_err(|e| format!("ext_output_image_capture_source_manager_v1 missing: {e}"))?;
+    let copy_mgr: ExtImageCopyCaptureManagerV1 =
+        globals.bind(&qh, 1..=1, ()).map_err(|e| format!("ext_image_copy_capture_manager_v1 missing: {e}"))?;
 
     // Bind every wl_output (v4 for the name event).
     for g in globals.contents().clone_list() {
         if g.interface == "wl_output" {
             let idx = state.slots.len();
-            let out: wl_output::WlOutput =
-                globals.registry().bind(g.name, g.version.min(4), &qh, idx);
+            let out: wl_output::WlOutput = globals.registry().bind(g.name, g.version.min(4), &qh, idx);
             state.slots.push(OutputSlot { output: Some(out), ..Default::default() });
         }
     }
@@ -82,8 +70,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
     // One capture session per output.
     let mut sessions = Vec::new();
     for (idx, slot) in state.slots.iter().enumerate() {
-        let src: ExtImageCaptureSourceV1 =
-            source_mgr.create_source(slot.output.as_ref().unwrap(), &qh, ());
+        let src: ExtImageCaptureSourceV1 = source_mgr.create_source(slot.output.as_ref().unwrap(), &qh, ());
         let session = copy_mgr.create_session(&src, Options::empty(), &qh, idx);
         sessions.push((src, session));
     }
@@ -106,12 +93,12 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             continue;
         }
         let (w, h) = slot.size.ok_or("no buffer size from compositor")?;
-        let format = pick_format(&slot.formats)
-            .ok_or_else(|| format!("no usable shm format, offered {:?}", slot.formats))?;
+        let format =
+            pick_format(&slot.formats).ok_or_else(|| format!("no usable shm format, offered {:?}", slot.formats))?;
         let stride = w * 4;
         let len = (stride * h) as usize;
-        let fd = rustix::fs::memfd_create("snapmark-capture", rustix::fs::MemfdFlags::CLOEXEC)
-            .map_err(|e| e.to_string())?;
+        let fd =
+            rustix::fs::memfd_create("snapmark-capture", rustix::fs::MemfdFlags::CLOEXEC).map_err(|e| e.to_string())?;
         rustix::fs::ftruncate(&fd, len as u64).map_err(|e| e.to_string())?;
         let file = std::fs::File::from(fd);
         let map = unsafe { MmapMut::map_mut(&file) }.map_err(|e| e.to_string())?;
@@ -125,10 +112,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
         frame.capture();
         pending.push(Pending { idx, map, stride, format, _buf: buf, _frame: frame });
     }
-    while !pending
-        .iter()
-        .all(|p| state.slots[p.idx].ready || state.slots[p.idx].failed.is_some())
-    {
+    while !pending.iter().all(|p| state.slots[p.idx].ready || state.slots[p.idx].failed.is_some()) {
         queue.blocking_dispatch(&mut state).map_err(|e| e.to_string())?;
     }
 
@@ -147,9 +131,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
                 // wl_shm formats are little-endian: [AX]RGB8888 = B,G,R,A in memory;
                 // [AX]BGR8888 = R,G,B,A in memory.
                 match p.format {
-                    wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 => {
-                        d.copy_from_slice(&[s[2], s[1], s[0], 255])
-                    }
+                    wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888 => d.copy_from_slice(&[s[2], s[1], s[0], 255]),
                     _ => d.copy_from_slice(&[s[0], s[1], s[2], 255]),
                 }
             }
@@ -160,6 +142,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             height: h,
             rgba,
             pos: None,
+            scale: None,
         });
     }
     for (src, session) in sessions {
@@ -175,13 +158,26 @@ fn pick_format(offered: &[wl_shm::Format]) -> Option<wl_shm::Format> {
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
-    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event,
-        _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 impl Dispatch<wl_output::WlOutput, usize> for State {
-    fn event(state: &mut Self, _: &wl_output::WlOutput, event: wl_output::Event, idx: &usize,
-        _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        idx: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         if let wl_output::Event::Name { name } = event {
             state.slots[*idx].name = Some(name);
         }
@@ -189,9 +185,14 @@ impl Dispatch<wl_output::WlOutput, usize> for State {
 }
 
 impl Dispatch<ExtImageCopyCaptureSessionV1, usize> for State {
-    fn event(state: &mut Self, _: &ExtImageCopyCaptureSessionV1,
-        event: ext_image_copy_capture_session_v1::Event, idx: &usize,
-        _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtImageCopyCaptureSessionV1,
+        event: ext_image_copy_capture_session_v1::Event,
+        idx: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         use ext_image_copy_capture_session_v1::Event;
         let slot = &mut state.slots[*idx];
         match event {
@@ -205,9 +206,14 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, usize> for State {
 }
 
 impl Dispatch<ExtImageCopyCaptureFrameV1, usize> for State {
-    fn event(state: &mut Self, _: &ExtImageCopyCaptureFrameV1,
-        event: ext_image_copy_capture_frame_v1::Event, idx: &usize,
-        _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        state: &mut Self,
+        _: &ExtImageCopyCaptureFrameV1,
+        event: ext_image_copy_capture_frame_v1::Event,
+        idx: &usize,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         use ext_image_copy_capture_frame_v1::Event;
         let slot = &mut state.slots[*idx];
         match event {

@@ -4,12 +4,9 @@
 use std::collections::HashMap;
 
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke,
-    Transform,
-};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
-use crate::doc::{self, p, Obj, Rgb, P};
+use crate::model::{self, Obj, P, Rgb, p};
 
 #[cfg(target_os = "macos")]
 const EMOJI_FONT: &str = "Apple Color Emoji";
@@ -34,23 +31,24 @@ fn stroke(w: f32) -> Stroke {
     Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() }
 }
 
-fn polyline(pts: &[P]) -> Option<tiny_skia::Path> {
+fn path_through(pts: &[P], closed: bool) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
     pb.move_to(pts.first()?.x, pts[0].y);
     for q in &pts[1..] {
         pb.line_to(q.x, q.y);
+    }
+    if closed {
+        pb.close();
     }
     pb.finish()
 }
 
+fn polyline(pts: &[P]) -> Option<tiny_skia::Path> {
+    path_through(pts, false)
+}
+
 fn polygon(pts: &[P]) -> Option<tiny_skia::Path> {
-    let mut pb = PathBuilder::new();
-    pb.move_to(pts.first()?.x, pts[0].y);
-    for q in &pts[1..] {
-        pb.line_to(q.x, q.y);
-    }
-    pb.close();
-    pb.finish()
+    path_through(pts, true)
 }
 
 fn rounded_rect(w: f32, h: f32, r: f32) -> Option<tiny_skia::Path> {
@@ -83,6 +81,12 @@ fn blend_px(pm: &mut Pixmap, x: i32, y: i32, c: [u8; 4]) {
         d[k] = ((c[k] as u32 * a + d[k] as u32 * inv + 127) / 255) as u8;
     }
     d[3] = (a + (d[3] as u32 * inv + 127) / 255) as u8;
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Renderer {
@@ -126,8 +130,9 @@ impl Renderer {
     }
 
     /// Text on its filled field. Returns the pixmap; its size is the box size.
-    fn text_pixmap(&mut self, text: &str, size: f32, color: Rgb, caret: bool) -> Pixmap {
-        let key = format!("t|{size}|{color:?}|{caret}|{text}");
+    /// `caret`: byte offset in `text` where the typing caret is drawn.
+    fn text_pixmap(&mut self, text: &str, size: f32, color: Rgb, caret: Option<usize>) -> Pixmap {
+        let key = format!("t|{size}|{color:?}|{caret:?}|{text}");
         if let Some(pm) = self.cache.get(&key) {
             return pm.clone();
         }
@@ -143,12 +148,18 @@ impl Renderer {
         }
         let fg = color.contrast();
         self.draw_buffer(&mut buf, &mut pm, pad_x, pad_y, fg);
-        if caret {
-            // Thin bar after the last line.
-            let last = buf.layout_runs().last().map(|r| (r.line_w, r.line_top, r.line_height));
-            let (lw, top, lh) = last.unwrap_or((0.0, 0.0, size * 1.25));
-            let x = pad_x + if text.is_empty() || text.ends_with('\n') { 0.0 } else { lw } + 1.0;
-            let y0 = pad_y + if text.ends_with('\n') { top + lh } else { top } + lh * 0.12;
+        if let Some(at) = caret.filter(|&i| i <= text.len() && text.is_char_boundary(i)) {
+            let line = text[..at].matches('\n').count();
+            let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+            let cursor = cosmic_text::Cursor::new(line, at - line_start);
+            let lh = size * 1.25;
+            let (cx, top) = if text.is_empty() {
+                (0.0, 0.0)
+            } else {
+                buf.cursor_position(&cursor).unwrap_or((0.0, line as f32 * lh))
+            };
+            let x = pad_x + cx + 1.0;
+            let y0 = pad_y + top + lh * 0.12;
             if let Some(path) = polyline(&[p(x, y0), p(x, y0 + lh * 0.76)]) {
                 let s = Stroke { width: (size / 14.0).max(1.5), ..Default::default() };
                 pm.stroke_path(&path, &paint(fg), &s, Transform::identity(), None);
@@ -192,31 +203,47 @@ impl Renderer {
             dst.draw_pixmap(x, y, src.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
             return;
         }
-        let t = Transform::from_translate(-hw, -hh)
-            .post_rotate(rot.to_degrees())
-            .post_translate(center.x, center.y);
+        let t = Transform::from_translate(-hw, -hh).post_rotate(rot.to_degrees()).post_translate(center.x, center.y);
         let pp = PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
         dst.draw_pixmap(0, 0, src.as_ref(), &pp, t, None);
     }
 
-    /// Draws `objs` over a copy of `base`. Updates each text/emoji `measured` size.
-    /// `editing` adds a caret to that text object.
-    pub fn render(&mut self, base: &Pixmap, objs: &mut [Obj], editing: Option<usize>) -> Pixmap {
+    /// Sets each text and emoji object's `measured` box size, in the objects' own units,
+    /// as drawn at `scale` image pixels per unit.
+    pub fn measure(&mut self, objs: &mut [Obj], scale: f32) {
+        for o in objs {
+            let size = match o {
+                Obj::Text { text, size, color, .. } => {
+                    self.text_pixmap(text, *size * scale, *color, None).width_height()
+                }
+                Obj::Emoji { ch, size, .. } => self.emoji_pixmap(ch, *size * scale).width_height(),
+                _ => continue,
+            };
+            if let Obj::Text { measured, .. } | Obj::Emoji { measured, .. } = o {
+                *measured = (size.0 / scale, size.1 / scale);
+            }
+        }
+    }
+
+    /// Draws `objs` (in image pixels) over a copy of `base`. `editing`: the text object
+    /// being typed in and the caret's byte offset in it.
+    pub fn render(&mut self, base: &Pixmap, objs: &[Obj], editing: Option<(usize, usize)>) -> Pixmap {
         if self.cache.len() > 400 {
             self.cache.clear();
         }
         let mut pm = base.clone();
-        for (i, o) in objs.iter_mut().enumerate() {
-            self.draw_obj(&mut pm, o, editing == Some(i));
+        for (i, o) in objs.iter().enumerate() {
+            let caret = editing.filter(|e| e.0 == i).map(|e| e.1);
+            self.draw_obj(&mut pm, o, caret);
         }
         pm
     }
 
-    fn draw_obj(&mut self, pm: &mut Pixmap, o: &mut Obj, caret: bool) {
+    fn draw_obj(&mut self, pm: &mut Pixmap, o: &Obj, caret: Option<usize>) {
         let id = Transform::identity();
         match o {
             Obj::Arrow { pts, color, width, head, .. } => {
-                let curve = doc::spline(pts);
+                let curve = model::spline(pts);
                 if curve.len() < 2 {
                     return;
                 }
@@ -226,7 +253,7 @@ impl Renderer {
                     }
                     return;
                 }
-                let hl = doc::head_len(*width);
+                let hl = model::head_len(*width);
                 let tip = *curve.last().unwrap();
                 // Walk back along the curve to find where the head's base sits.
                 let mut acc = 0.0;
@@ -252,7 +279,7 @@ impl Renderer {
                 }
             }
             Obj::Rect { center, size, rot, color, width, cross } => {
-                let c = doc::box_corners(*center, *size, *rot);
+                let c = model::box_corners(*center, *size, *rot);
                 if let Some(path) = polygon(&c) {
                     let s = Stroke { line_join: LineJoin::Miter, ..stroke(*width) };
                     pm.stroke_path(&path, &paint(*color), &s, id, None);
@@ -286,17 +313,25 @@ impl Renderer {
                 let label = self.label_pixmap(&n.to_string(), *r * 1.15, color.contrast());
                 Self::blit_centered(pm, &label, *center, 0.0);
             }
-            Obj::Text { center, text, size, rot, color, measured, .. } => {
+            Obj::Text { center, text, size, rot, color, .. } => {
                 let t = self.text_pixmap(text, *size, *color, caret);
-                *measured = (t.width() as f32, t.height() as f32);
                 Self::blit_centered(pm, &t, *center, *rot);
             }
-            Obj::Emoji { center, ch, size, rot, measured } => {
+            Obj::Emoji { center, ch, size, rot, .. } => {
                 let e = self.emoji_pixmap(ch, *size);
-                *measured = (e.width() as f32, e.height() as f32);
                 Self::blit_centered(pm, &e, *center, *rot);
             }
         }
+    }
+}
+
+trait WidthHeight {
+    fn width_height(&self) -> (f32, f32);
+}
+
+impl WidthHeight for Pixmap {
+    fn width_height(&self) -> (f32, f32) {
+        (self.width() as f32, self.height() as f32)
     }
 }
 

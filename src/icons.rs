@@ -29,13 +29,17 @@ pub fn xbox() -> icon::Handle {
 /// Numbered step marker with its pointer.
 pub fn step() -> icon::Handle {
     // Filled marker with a "1" cut out, and its pointer tail.
-    svg(r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M7 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 Z M13.2 6.2 h2 v8 h-2 Z M11.4 8.2 L13.2 6.2 L13.2 8.6 Z"/><path fill="#000" stroke="none" d="M9.2 13.6 L3 21 L12.6 16.6 Z"/>"##)
+    svg(
+        r##"<path fill="#000" stroke="none" fill-rule="evenodd" d="M7 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 Z M13.2 6.2 h2 v8 h-2 Z M11.4 8.2 L13.2 6.2 L13.2 8.6 Z"/><path fill="#000" stroke="none" d="M9.2 13.6 L3 21 L12.6 16.6 Z"/>"##,
+    )
 }
 pub fn text() -> icon::Handle {
     svg(r##"<path d="M5 5 L19 5 M12 5 L12 20 M9 20 L15 20"/>"##)
 }
 pub fn emoji() -> icon::Handle {
-    svg(r##"<circle cx="12" cy="12" r="9"/><path d="M8 14.5 Q12 18 16 14.5"/><circle cx="9" cy="9.5" r="0.6" fill="#000"/><circle cx="15" cy="9.5" r="0.6" fill="#000"/>"##)
+    svg(
+        r##"<circle cx="12" cy="12" r="9"/><path d="M8 14.5 Q12 18 16 14.5"/><circle cx="9" cy="9.5" r="0.6" fill="#000"/><circle cx="15" cy="9.5" r="0.6" fill="#000"/>"##,
+    )
 }
 pub fn undo() -> icon::Handle {
     svg(r##"<path d="M9 14 L4 9 L9 4"/><path d="M4 9 L14 9 A6 6 0 0 1 14 21 L10 21"/>"##)
@@ -55,9 +59,13 @@ pub fn close() -> icon::Handle {
 
 /// Two overlapping sheets.
 pub fn copy() -> icon::Handle {
-    svg(r##"<rect x="8.5" y="8.5" width="11" height="12" rx="1.5"/><path d="M15.5 8.5 V5 a1.5 1.5 0 0 0 -1.5 -1.5 H6 a1.5 1.5 0 0 0 -1.5 1.5 V15 a1.5 1.5 0 0 0 1.5 1.5 H8.5"/>"##)
+    svg(
+        r##"<rect x="8.5" y="8.5" width="11" height="12" rx="1.5"/><path d="M15.5 8.5 V5 a1.5 1.5 0 0 0 -1.5 -1.5 H6 a1.5 1.5 0 0 0 -1.5 1.5 V15 a1.5 1.5 0 0 0 1.5 1.5 H8.5"/>"##,
+    )
 }
 /// Save (floppy disk); the action also copies.
 pub fn copy_save() -> icon::Handle {
-    svg(r##"<path d="M5 3.5 H16 L20.5 8 V19 a1.5 1.5 0 0 1 -1.5 1.5 H5 a1.5 1.5 0 0 1 -1.5 -1.5 V5 a1.5 1.5 0 0 1 1.5 -1.5 Z"/><path d="M7.5 3.5 V8.5 H14.5 V3.5"/><rect x="7" y="13" width="10" height="7.5"/>"##)
+    svg(
+        r##"<path d="M5 3.5 H16 L20.5 8 V19 a1.5 1.5 0 0 1 -1.5 1.5 H5 a1.5 1.5 0 0 1 -1.5 -1.5 V5 a1.5 1.5 0 0 1 1.5 -1.5 Z"/><path d="M7.5 3.5 V8.5 H14.5 V3.5"/><rect x="7" y="13" width="10" height="7.5"/>"##,
+    )
 }

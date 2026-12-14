@@ -2,6 +2,10 @@
 name = "snapmark"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.85"
+readme = "README.md"
+keywords = ["screenshot", "annotation", "wayland", "cosmic", "macos"]
+categories = ["multimedia::images"]
 description = "Region screenshots with in-place annotation (COSMIC desktop and macOS)"
 license = "MIT"
 repository = "https://github.com/other-max/snapmark"
@@ -10,7 +14,9 @@ repository = "https://github.com/other-max/snapmark"
 chrono = "0.4.46"
 png = "0.18.1"
 tiny-skia = "0.11"
-cosmic-text = "*"
+# Must be the version libcosmic uses (one FontSystem type for both).
+cosmic-text = "0.19"
+unicode-segmentation = "1.12"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 log = "0.4.35"
@@ -27,6 +33,9 @@ notify-rust = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
+# Pinned: libcosmic has no releases, and keys::PhysicalFix works around a key-code bug
+# in this revision. Re-test the keyboard shortcuts before moving it.
+rev = "b713738bb8d950d951d95b7b4b56da9839bffd73"
 default-features = false
 features = ["tokio", "winit", "wgpu", "wayland", "dbus-config"]
 
@@ -44,6 +53,7 @@ raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
+rev = "b713738bb8d950d951d95b7b4b56da9839bffd73"
 default-features = false
 features = ["tokio", "winit", "wgpu"]
 
@@ -67,4 +77,5 @@ assets = [
     ["linux/snapmark.desktop", "usr/share/applications/", "644"],
     ["linux/snapmark.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["README.md", "usr/share/doc/snapmark/", "644"],
+    ["config.example.toml", "usr/share/doc/snapmark/", "644"],
 ]

@@ -1,0 +1,42 @@
+name: Release
+
+# Push a tag like v0.3.0: both platforms build, then one job publishes the release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/linux.yml
+
+  macos:
+    uses: ./.github/workflows/macos.yml
+    secrets: inherit
+
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: snapmark-linux-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Snapmark-macos
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          gh release create "$TAG" dist/snapmark-linux-amd64.deb dist/Snapmark-macos.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+            --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app (see macos/README.md). Changes: CHANGELOG.md."

@@ -1,18 +1,20 @@
-name: Linux package
+name: Linux
 
 on:
   push:
     branches: [master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  # release.yml calls this for a v* tag and publishes the .deb.
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     # Same base as Pop!_OS 24.04, so the package's library versions match.
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -32,7 +34,13 @@ jobs:
           key: linux-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: linux-cargo-
 
-      - name: Unit tests
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
         run: cargo test
 
       - name: Build .deb
@@ -48,9 +56,3 @@ jobs:
         with:
           name: snapmark-linux-amd64
           path: dist/snapmark-linux-amd64.deb
-
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/snapmark-linux-amd64.deb --title "Snapmark ${GITHUB_REF_NAME}" --notes "macOS (Apple Silicon and Intel) and Linux (amd64 .deb) builds." || gh release upload "${GITHUB_REF_NAME}" dist/snapmark-linux-amd64.deb --clobber

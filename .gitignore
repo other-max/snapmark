@@ -1,1 +1,4 @@
 /target
+/dist
+# Local session notes, kept out of the repository.
+/handoff.md

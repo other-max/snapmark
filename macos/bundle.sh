@@ -34,8 +34,9 @@ else
   echo "No certificate given: ad-hoc signature"
   codesign --force --identifier "$ID" --sign - "$APP"
 fi
-codesign --verify --verbose=2 "$APP" || true
-codesign -d -r- "$APP" || true
+# A broken signature fails the build here rather than on someone's Mac.
+codesign --verify --strict --verbose=2 "$APP"
+codesign -d -r- "$APP"
 
 (cd dist && ditto -c -k --keepParent Snapmark.app Snapmark-macos.zip)
 echo "dist/Snapmark-macos.zip"

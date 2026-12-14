@@ -2,8 +2,8 @@
 //! and Dock, on the current Space (even over a full-screen app), and exactly covering
 //! its display.
 
-use objc2::rc::Retained;
 use objc2::MainThreadMarker;
+use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSScreen, NSView, NSWindowCollectionBehavior};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use raw_window_handle::RawWindowHandle;
@@ -23,10 +23,7 @@ pub fn cover(handle: RawWindowHandle, x: f32, y: f32, w: f32, h: f32, key: bool)
     // AppKit's global space has its origin at the main display's bottom-left, y up.
     let screens = NSScreen::screens(mtm);
     let main_h = screens.firstObject().map_or(h as f64, |s| s.frame().size.height);
-    let frame = NSRect::new(
-        NSPoint::new(x as f64, main_h - y as f64 - h as f64),
-        NSSize::new(w as f64, h as f64),
-    );
+    let frame = NSRect::new(NSPoint::new(x as f64, main_h - y as f64 - h as f64), NSSize::new(w as f64, h as f64));
     window.setLevel(LEVEL);
     window.setCollectionBehavior(
         NSWindowCollectionBehavior::CanJoinAllSpaces
