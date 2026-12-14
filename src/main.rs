@@ -1,9 +1,16 @@
 //! snapmark: region screenshot → annotate → save + copy (with drop shadow).
 //!
-//! `snapmark`                 capture a region, then annotate
+//! `snapmark`                 capture a region, then annotate (Linux); on macOS, start
+//!                            the menu-bar app that owns the capture hotkey
+//! `snapmark --shot`          capture a region, then annotate (both)
 //! `snapmark --render-test OUT.png`  draw one of every annotation onto a test card
 
+#[cfg(target_os = "linux")]
 mod capture;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac::capture;
 mod config;
 mod doc;
 mod editor;
@@ -78,6 +85,8 @@ fn save_and_copy(img: export::Rgba, save: bool, config: &config::Config) {
     };
     // Path first, then the image: Ctrl+V pastes the image and the path sits one entry
     // back in clipboard history (same as the old flameshot-copy "both").
+    // (macOS keeps no clipboard history, so there the image alone is copied.)
+    #[cfg(target_os = "linux")]
     if let Some(path) = &saved {
         export::copy_text(&path.display().to_string());
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -104,14 +113,31 @@ fn main() {
     let config = config::Config::load();
     match args.get(1).map(String::as_str) {
         Some("--render-test") => render_test(args.get(2).map_or("render-test.png", |s| s)),
+        Some("--shot") => shot(&config),
+        #[cfg(target_os = "linux")]
+        None => shot(&config),
+        #[cfg(target_os = "macos")]
+        None => mac::agent::run(&config),
         Some(other) => eprintln!("snapmark: unknown argument {other}"),
-        None => match capture::capture_all() {
-            Ok(images) => {
-                if let Some((img, save)) = editor::run(images, keymap(&config)) {
-                    save_and_copy(img, save, &config);
+    }
+}
+
+fn shot(config: &config::Config) {
+    match capture::capture_all() {
+        Ok(images) => {
+            if let Some((img, save)) = editor::run(images, keymap(config)) {
+                save_and_copy(img, save, config);
+            }
+        }
+        Err(e) => {
+            eprintln!("snapmark: capture failed: {e}");
+            #[cfg(target_os = "macos")]
+            {
+                mac::clipboard::notify("Capture failed", &e);
+                if !capture::has_permission() {
+                    mac::agent::open_screen_recording_settings();
                 }
             }
-            Err(e) => eprintln!("snapmark: capture failed: {e}"),
-        },
+        }
     }
 }

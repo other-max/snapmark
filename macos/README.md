@@ -1,0 +1,100 @@
+# Snapmark on macOS
+
+A native build of the same app: ScreenCaptureKit for capture, one borderless window per
+display for the frozen overlay, the system pasteboard for copying. It runs as a small
+menu-bar app that owns the global shortcut (default **⌘⇧2**) and starts a fresh editor
+process for each capture.
+
+Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universal).
+
+## Install
+
+1. Open the latest **macOS app** run under the repository's *Actions* tab and download the
+   `Snapmark-macos` artifact (or take `Snapmark-macos.zip` from a release).
+2. Unzip it and drag `Snapmark.app` into `/Applications`.
+3. Double-click it. macOS says it can't verify the developer: click **Done**, then open
+   **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
+   the Snapmark message. Confirm with your password. This is needed once per download.
+4. Snapmark asks for **Screen Recording**. Click *Open System Settings*, turn on
+   Snapmark under *Screen & System Audio Recording*, then quit Snapmark from its
+   menu-bar icon and open it again (macOS only applies the permission after a restart).
+5. Press **⌘⇧2**.
+
+To start it at login: System Settings → General → Login Items → add Snapmark.
+
+macOS asks you to re-confirm Screen Recording for screen-capture apps about once a month.
+That prompt is from the system and is expected.
+
+## Configuration
+
+Menu-bar icon → *Open config file* creates `~/.config/snapmark/config.toml` with every
+setting commented out. Quit and reopen Snapmark after editing it.
+
+```toml
+hotkey = "cmd+shift+2"   # e.g. "ctrl+shift+s", "cmd+alt+a"
+save_dir = "~/Pictures/Screenshots"
+left_handed = false
+```
+
+## Signing, and why permissions can reset
+
+macOS ties the Screen Recording permission to the app's code signature.
+
+- **Without a certificate** the build is *ad-hoc* signed. Every new build has a different
+  signature, so after updating you need to turn Screen Recording off and on again for
+  Snapmark (or remove it with − and re-add it).
+- **With a self-signed certificate** in the repository secrets, every build carries the
+  same identity and the permission survives updates. It costs nothing. Gatekeeper still
+  shows the *Open Anyway* step once per download, because the certificate isn't from
+  Apple.
+
+To sign with your own certificate, add two repository secrets under *Settings → Secrets
+and variables → Actions*:
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_SIGN_P12_BASE64` | the `.p12` file, base64-encoded (`base64 -i cert.p12`) |
+| `MACOS_SIGN_P12_PASSWORD` | its password |
+
+Any code-signing certificate works. To make one with OpenSSL:
+
+```sh
+cat > ext.cnf <<'CNF'
+[req]
+distinguished_name=dn
+prompt=no
+[dn]
+CN=Snapmark Self-Signed
+[ext]
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature
+extendedKeyUsage=critical,codeSigning
+CNF
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 7300 -config ext.cnf -extensions ext
+openssl pkcs12 -export -inkey key.pem -in cert.pem -out cert.p12 -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
+```
+
+Keep the key private: anyone holding it could sign an app that macOS would treat as
+Snapmark, with its Screen Recording permission.
+
+A paid Apple Developer ID (notarized builds) would remove the *Open Anyway* step too; the
+build script would need `rcodesign notary-submit` added.
+
+## Building on a Mac yourself
+
+Install Rust with [rustup](https://rustup.rs) and the Xcode Command Line Tools
+(`xcode-select --install`), then run `macos/bundle.sh`. A locally built app isn't
+quarantined, so Gatekeeper doesn't ask.
+
+## Corporate Macs
+
+Admin rights cover the *Open Anyway* step. They don't override a management (MDM)
+profile: if your organisation blocks Screen Recording for unapproved apps, or only lets
+approved apps run, Snapmark can't work until IT allows it. `sudo profiles show` lists the
+installed profiles.
+
+## Known limitations
+
+- Captures are taken at the display's size in points, so on a Retina display the image
+  is half the native resolution (the same size you see it, which suits email; slightly
+  soft when zoomed in).

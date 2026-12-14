@@ -11,6 +11,11 @@ use tiny_skia::{
 
 use crate::doc::{self, p, Obj, Rgb, P};
 
+#[cfg(target_os = "macos")]
+const EMOJI_FONT: &str = "Apple Color Emoji";
+#[cfg(not(target_os = "macos"))]
+const EMOJI_FONT: &str = "Noto Color Emoji";
+
 pub struct Renderer {
     fonts: FontSystem,
     swash: SwashCache,
@@ -90,7 +95,7 @@ impl Renderer {
         let mut buf = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.25));
         buf.set_size(None, None);
         let attrs = if emoji {
-            Attrs::new().family(Family::Name("Noto Color Emoji"))
+            Attrs::new().family(Family::Name(EMOJI_FONT))
         } else {
             Attrs::new().family(Family::SansSerif).weight(weight)
         };

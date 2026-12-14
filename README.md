@@ -1,6 +1,6 @@
 # snapmark
 
-Region screenshots with in-place annotation for the COSMIC desktop (Pop!_OS 24.04, Wayland).
+Region screenshots with in-place annotation for the COSMIC desktop (Pop!_OS 24.04, Wayland) and macOS 14+.
 
 Press your shortcut: every monitor freezes and dims. Drag a region, annotate right on
 top of it, press Enter. The result is saved as a timestamped PNG with a soft,
@@ -57,7 +57,7 @@ step = "Shift+S"
 - Rendering: tiny-skia + cosmic-text; the same renderer draws the on-screen view and the export.
 - Clipboard: `wl-copy` (copies the file path first, then the image, so the path sits one entry back in clipboard history).
 
-## Build and install
+## Build and install (Linux)
 
 Requires Rust, `wl-clipboard`, and a compositor offering `ext-image-copy-capture-v1` and `wlr-layer-shell` (cosmic-comp does).
 
@@ -67,6 +67,16 @@ install -m755 target/release/snapmark ~/.local/bin/
 ```
 
 Bind `~/.local/bin/snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts.
+
+## macOS
+
+Download `Snapmark-macos.zip` from the latest *macOS app* run in GitHub Actions (or a
+release), unzip, and move `Snapmark.app` to `/Applications` (or `~/Applications` without
+admin rights). No Homebrew or Xcode needed. See [macos/README.md](macos/README.md) for
+first-run steps, permissions and signing.
+
+On macOS Snapmark lives in the menu bar. **⌘⇧2** starts a capture (change it with
+`hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
 ## Configuration
 

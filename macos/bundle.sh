@@ -1,0 +1,40 @@
+#!/bin/bash
+# Builds Snapmark.app (universal: Apple Silicon + Intel) and zips it. Runs on macOS.
+#
+#   macos/bundle.sh            ad-hoc signature (macOS forgets Screen Recording on update)
+#   SIGN_P12=cert.p12 SIGN_P12_PASSWORD=... macos/bundle.sh
+#                              signed with that certificate: a stable identity, so the
+#                              Screen Recording permission survives updates
+#
+# Output: dist/Snapmark.app and dist/Snapmark-macos.zip
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+BUILD=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
+ID=dev.snapmark.Snapmark
+
+for t in aarch64-apple-darwin x86_64-apple-darwin; do
+  rustup target add "$t" >/dev/null
+  MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --target "$t"
+done
+
+APP=dist/Snapmark.app
+rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+lipo -create -output "$APP/Contents/MacOS/snapmark" \
+  target/aarch64-apple-darwin/release/snapmark target/x86_64-apple-darwin/release/snapmark
+sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
+
+if [ -n "${SIGN_P12:-}" ]; then
+  echo "Signing with the certificate in $SIGN_P12"
+  rcodesign sign \
+    --p12-file "$SIGN_P12" --p12-password "${SIGN_P12_PASSWORD:-}" "$APP"
+else
+  echo "No certificate given: ad-hoc signature"
+  codesign --force --identifier "$ID" --sign - "$APP"
+fi
+codesign --verify --verbose=2 "$APP" || true
+codesign -d -r- "$APP" || true
+
+(cd dist && ditto -c -k --keepParent Snapmark.app Snapmark-macos.zip)
+echo "dist/Snapmark-macos.zip"

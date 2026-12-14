@@ -12,6 +12,7 @@ Use it day to day and collect rough edges; nothing is queued.
 - Large regions re-render fully on every drag frame; if dragging lags on big regions, cache the static part of the composite (waiting on: Max's feedback).
 
 ## Decisions
+- 2026-12-14: macOS via a native build of this repo from GitHub Actions, self-signed (free) rather than Developer ID (Max).
 - 2026-12-11: Capture directly with ext-image-copy-capture-v1 instead of the screenshot portal, which took about 3 seconds (Claude, accepted by Max).
 - 2026-12-11: No full-screen capture mode at all; region only (Max).
 - 2026-12-11: Annotate in place on the frozen overlay with a resizable region, not in a separate window (Max).
@@ -28,6 +29,12 @@ Use it day to day and collect rough edges; nothing is queued.
 - `snapmark --render-test out.png` renders every annotation type; `SNAPMARK_DEBUG_REGION=x,y,w,h snapmark` opens with a preset region and samples. ydotool on this machine cannot hold buttons, so drags must be tested by hand.
 
 ## Session log
+### 2026-12-14: Native macOS build (branch claude/project-thread-tmzet1)
+- Max's work Mac is locked down (admin possible, no Homebrew); he chose a native build from this repo, built by GitHub Actions, with free signing.
+- src/mac/: ScreenCaptureKit capture at point size, overlay windows raised over the menu bar (level 26), NSPasteboard, osascript notifications, menu-bar agent with global hotkey (default cmd+shift+2) that spawns `snapmark --shot` per capture.
+- Editor: Wayland bits behind cfg(linux); Cmd replaces Ctrl on macOS; emoji font is Apple Color Emoji.
+- macos/bundle.sh + .github/workflows/macos.yml build a universal Snapmark.app; signs with secrets MACOS_SIGN_P12_* via rcodesign if present, else ad-hoc.
+- Untested on a real Mac so far: compiles for both macOS targets; behaviour needs Max's testing.
 ### 2026-12-13: Per-tool settings, left-hand keys, text resize (branch claude/project-thread-ky39ko)
 - Colour and size remembered per tool, saved to ~/.local/state/snapmark/state.toml on exit.
 - Step-number controls show only for the step tool or a selected step marker.

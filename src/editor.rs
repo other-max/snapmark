@@ -1,25 +1,32 @@
 //! The in-place editor: a frozen, dimmed full-screen overlay on every monitor (one
-//! layer-shell surface each). Drag a region, then annotate inside it; the region stays
+//! layer-shell surface each on Wayland, one borderless top-level window each on macOS). Drag a region, then annotate inside it; the region stays
 //! resizable. Everything is in global desktop coordinates (logical px, 100% scale).
 
 use std::time::{Duration, Instant};
 
 use cosmic::app::{Settings, Task};
+#[cfg(target_os = "linux")]
 use cosmic::cctk::sctk::output::OutputInfo;
+#[cfg(target_os = "linux")]
 use cosmic::cctk::wayland_client::protocol::wl_output::WlOutput;
+#[cfg(target_os = "linux")]
 use cosmic::iced::event::{wayland, PlatformSpecific};
 use cosmic::iced::keyboard::key::Named;
+#[cfg(target_os = "linux")]
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedOutput, SctkLayerSurfaceSettings,
 };
+#[cfg(target_os = "linux")]
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     get_layer_surface, Anchor, KeyboardInteractivity, Layer,
 };
 use cosmic::iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
 use cosmic::iced::widget::container as icontainer;
 use cosmic::iced::widget::image::Handle as ImageHandle;
+#[cfg(target_os = "linux")]
+use cosmic::iced::Limits;
 use cosmic::iced::{
-    keyboard, mouse, window, Border, Color, Length, Limits, Point, Rectangle, Size, Subscription,
+    keyboard, mouse, window, Border, Color, Length, Point, Rectangle, Size, Subscription,
 };
 use cosmic::widget;
 use cosmic::{Core, Element};
@@ -157,6 +164,7 @@ impl Region {
 
 #[derive(Clone, Debug)]
 pub enum Msg {
+    #[cfg(target_os = "linux")]
     Output(OutputInfo, WlOutput),
     Tool(Tool),
     Color(Rgb),
@@ -900,7 +908,8 @@ impl Editor {
     fn key(&mut self, key: keyboard::Key, physical: keyboard::key::Physical, mods: keyboard::Modifiers,
         text: Option<String>) -> Task<Msg> {
         use keyboard::Key;
-        let ctrl = mods.control();
+        // Cmd on macOS, Ctrl elsewhere.
+        let ctrl = mods.command();
         if let Some(ei) = self.editing {
             if ctrl && matches!(key, Key::Named(Named::Enter)) {
                 return self.update_msg(Msg::Done);
@@ -1000,6 +1009,7 @@ impl Editor {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn add_surface(&mut self, info: OutputInfo, output: WlOutput) -> Task<Msg> {
         let Some(name) = info.name.clone() else { return Task::none() };
         let Some(s) = self.screens.iter_mut().find(|s| s.image.name == name) else {
@@ -1031,9 +1041,45 @@ impl Editor {
         })
     }
 
+    /// macOS: one borderless window per display, raised over the menu bar and Dock.
+    /// The display positions came with the capture, so the region can start right away.
+    #[cfg(target_os = "macos")]
+    fn open_windows(&mut self) -> Task<Msg> {
+        self.base = None;
+        self.refresh();
+        // Keyboard focus goes to the display under the pointer... which we can't ask for
+        // before a window exists, so the main display (listed first) takes it.
+        let mut tasks = Vec::new();
+        for (i, s) in self.screens.iter_mut().enumerate() {
+            let (x, y) = s.pos.unwrap_or((0.0, 0.0));
+            let (w, h) = (s.image.width as f32, s.image.height as f32);
+            let (id, open) = window::open(window::Settings {
+                size: Size::new(w, h),
+                position: window::Position::Specific(Point::new(x, y)),
+                decorations: false,
+                resizable: false,
+                transparent: false,
+                level: window::Level::AlwaysOnTop,
+                exit_on_close_request: false,
+                ..Default::default()
+            });
+            s.surface = Some(id);
+            let key = i == 0;
+            tasks.push(open.discard());
+            tasks.push(
+                window::run_with_handle(id, move |handle| {
+                    crate::mac::overlay::cover(handle.as_raw(), x, y, w, h, key);
+                })
+                .discard(),
+            );
+        }
+        Task::batch(tasks)
+    }
+
     fn update_msg(&mut self, msg: Msg) -> Task<Msg> {
         let mut changed = true;
         match msg {
+            #[cfg(target_os = "linux")]
             Msg::Output(info, output) => return self.add_surface(info, output),
             Msg::Noop => changed = false,
             Msg::Tool(t) => {
@@ -1313,7 +1359,7 @@ impl cosmic::Application for Editor {
         let screens = flags
             .images
             .into_iter()
-            .map(|image| Screen { dim: dim_tiles(&image), image, pos: None, surface: None })
+            .map(|image| Screen { dim: dim_tiles(&image), pos: image.pos, image, surface: None })
             .collect();
         let ed = Editor {
             core,
@@ -1356,9 +1402,19 @@ impl cosmic::Application for Editor {
                 ed.selected = Some(2);
             }
         }
-        (ed, Task::none())
+        #[cfg(target_os = "macos")]
+        let task = ed.open_windows();
+        #[cfg(not(target_os = "macos"))]
+        let task = Task::none();
+        (ed, task)
     }
 
+    #[cfg(not(target_os = "linux"))]
+    fn subscription(&self) -> Subscription<Msg> {
+        Subscription::none()
+    }
+
+    #[cfg(target_os = "linux")]
     fn subscription(&self) -> Subscription<Msg> {
         cosmic::iced::event::listen_with(|e, _, _| match e {
             cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(wayland::Event::Output(

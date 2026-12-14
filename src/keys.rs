@@ -87,6 +87,12 @@ fn code_of(k: &Physical) -> Option<Code> {
     }
 }
 
+/// How the Ctrl-style modifier is written in tooltips: Cmd on macOS.
+#[cfg(target_os = "macos")]
+const CMD: &str = "Cmd+";
+#[cfg(not(target_os = "macos"))]
+const CMD: &str = "Ctrl+";
+
 /// Key names accepted in the config, and shown in tooltips.
 const NAMES: [(&str, Code); 61] = {
     use Code::*;
@@ -181,7 +187,7 @@ impl Keymap {
     /// Tooltip text for a Ctrl shortcut: the usual key, plus its mirror when left-handed.
     pub fn ctrl_label(&self, a: CtrlAction) -> String {
         let Some((_, c, shift)) = LEFT_CTRL.iter().find(|(x, _, _)| *x == a) else { return String::new() };
-        let fmt = |c: Code| format!("Ctrl+{}{}", if *shift { "Shift+" } else { "" }, code_label(c));
+        let fmt = |c: Code| format!("{CMD}{}{}", if *shift { "Shift+" } else { "" }, code_label(c));
         if self.left_handed { format!("{} or {}", fmt(*c), fmt(mirror(*c))) } else { fmt(*c) }
     }
 }
@@ -237,7 +243,7 @@ mod tests {
         }
         assert_eq!(left.label(Action::PrevColor), "Shift+U");
         assert_eq!(left.label(Action::Tool(Tool::Arrow)), ";");
-        assert_eq!(left.ctrl_label(CtrlAction::Undo), "Ctrl+Z or Ctrl+/");
+        assert_eq!(left.ctrl_label(CtrlAction::Undo), format!("{CMD}Z or {CMD}/"));
     }
 
     #[test]

@@ -29,6 +29,9 @@ pub struct OutputImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// Top-left corner in global desktop coordinates, when the capture knows it.
+    /// On Wayland it arrives later with the output's info, so this stays None.
+    pub pos: Option<(f32, f32)>,
 }
 
 #[derive(Default)]
@@ -156,6 +159,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             width: w,
             height: h,
             rgba,
+            pos: None,
         });
     }
     for (src, session) in sessions {

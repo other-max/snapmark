@@ -3,6 +3,7 @@
 //! ```toml
 //! save_dir = "~/Pictures/Screenshots"
 //! left_handed = false   # true moves the single-key shortcuts to the right half
+//! hotkey = "cmd+shift+2" # macOS only: the global shortcut that starts a capture
 //! [keys]                # optional: rebind any single-key shortcut
 //! copy_save = "Space"
 //! [shadow]
@@ -22,10 +23,33 @@ pub struct Config {
     pub save_dir: Option<String>,
     /// Mouse in the left hand: mirror the single-key shortcuts onto the right half.
     pub left_handed: bool,
+    /// macOS: global shortcut for a capture, e.g. "cmd+shift+2" (Linux binds it in the
+    /// desktop's keyboard settings instead).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub hotkey: Option<String>,
     /// Rebinds single-key shortcuts: action name = key, e.g. `copy_save = "Space"`.
     pub keys: BTreeMap<String, String>,
     pub shadow: ShadowCfg,
 }
+
+/// Written by the macOS menu's "Open config file" when there is none yet.
+#[cfg(target_os = "macos")]
+pub const TEMPLATE: &str = r#"# Snapmark settings. Quit and reopen Snapmark after editing.
+
+# save_dir = "~/Pictures/Screenshots"
+
+# Mouse in your left hand? Moves the single-key shortcuts to the right half.
+# left_handed = false
+
+# Global shortcut that starts a capture.
+# hotkey = "cmd+shift+2"
+
+# [shadow]
+# enabled = true
+# radius = 22
+# offset_y = 9
+# opacity = 0.55
+"#;
 
 #[derive(Deserialize)]
 #[serde(default)]

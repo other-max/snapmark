@@ -1,6 +1,8 @@
 //! Export: drop shadow on a transparent margin, PNG encode, save, copy to clipboard.
 
-use std::{io::Write, path::PathBuf, process::{Command, Stdio}};
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::{io::Write, process::{Command, Stdio}};
 
 /// RGBA8 image.
 pub struct Rgba {
@@ -122,6 +124,7 @@ pub fn save(png: &[u8], dir: &std::path::Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(target_os = "linux")]
 /// wl-copy forks into the background and keeps serving the image after we exit.
 pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
     let mut child = Command::new("wl-copy")
@@ -136,10 +139,12 @@ pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub fn copy_text(text: &str) {
     let _ = Command::new("wl-copy").arg("-n").arg(text).status();
 }
 
+#[cfg(target_os = "linux")]
 pub fn notify(path: &std::path::Path) {
     let p = path.display().to_string();
     let _ = Command::new("notify-send")
@@ -149,10 +154,27 @@ pub fn notify(path: &std::path::Path) {
         .spawn();
 }
 
+#[cfg(target_os = "linux")]
 pub fn notify_copied() {
     let _ = Command::new("notify-send")
         .args(["-a", "Snapmark", "-i", "edit-copy", "Screenshot copied", "On the clipboard (not saved)"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
+}
+
+#[cfg(target_os = "macos")]
+pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
+    crate::mac::clipboard::copy_png(png)
+}
+
+#[cfg(target_os = "macos")]
+pub fn notify(path: &std::path::Path) {
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    crate::mac::clipboard::notify("Screenshot copied", &format!("Saved as {name}"));
+}
+
+#[cfg(target_os = "macos")]
+pub fn notify_copied() {
+    crate::mac::clipboard::notify("Screenshot copied", "On the clipboard (not saved)");
 }
