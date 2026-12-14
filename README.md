@@ -55,7 +55,8 @@ step = "Shift+S"
 - Capture: `ext-image-copy-capture-v1` directly (no portal round-trip, ~80 ms for three 1440p monitors).
 - Overlay: one layer-shell surface per monitor via libcosmic.
 - Rendering: tiny-skia + cosmic-text; the same renderer draws the on-screen view and the export.
-- Clipboard: `wl-copy` (copies the file path first, then the image, so the path sits one entry back in clipboard history).
+- Clipboard: built in via wl-clipboard-rs; a background `snapmark --serve-clipboard` process serves each copy (the file path first, then the image, so the path sits one entry back in clipboard history).
+- Notifications: built in, over D-Bus.
 
 ## Install (Linux)
 
@@ -66,17 +67,23 @@ curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/ins
 ```
 
 This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
-(asking for your password): `/usr/bin/snapmark`, an app-menu entry with an icon, and the
-`wl-clipboard` and `libnotify-bin` packages it needs. Run the same line again to update;
+(asking for your password): `/usr/bin/snapmark` and an app-menu entry with an icon. Nothing
+else is needed: the clipboard and notifications are built in. Run the same line again to update;
 `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a release (or
 from the latest *Linux package* run in GitHub Actions) and run `sudo apt install ./snapmark-linux-amd64.deb`.
 
 Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. Needs a
-compositor offering `ext-image-copy-capture-v1` and `wlr-layer-shell` (cosmic-comp does).
+Wayland compositor offering `ext-image-copy-capture-v1`, `wlr-layer-shell` and a data-control
+protocol for the clipboard (cosmic-comp does). If data control is missing, Snapmark falls back
+to `wl-copy` when `wl-clipboard` is installed.
 
 ### Build from source
 
-Requires Rust and the development headers listed in `.github/workflows/linux.yml`.
+Only needed if you want to build it yourself. Requires Rust and these headers:
+
+```sh
+sudo apt install libxkbcommon-dev libwayland-dev libudev-dev libinput-dev libdbus-1-dev libfontconfig-dev libfreetype-dev
+```
 
 ```sh
 cargo build --release

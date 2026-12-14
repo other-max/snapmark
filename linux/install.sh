@@ -4,8 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/install.sh | bash
 #   linux/install.sh path/to/snapmark-linux-amd64.deb     # install a .deb you already have
 #
-# Installs /usr/bin/snapmark, an app-menu entry and an icon, plus wl-clipboard and
-# libnotify-bin if missing. An old hand-installed ~/.local/bin/snapmark becomes a link to
+# Installs /usr/bin/snapmark, an app-menu entry and an icon. No other packages needed. An old hand-installed ~/.local/bin/snapmark becomes a link to
 # /usr/bin/snapmark, so keyboard shortcuts that point at it keep working.
 set -euo pipefail
 

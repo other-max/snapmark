@@ -30,7 +30,7 @@ Use it day to day and collect rough edges; nothing is queued.
 
 ## Session log
 ### 2026-12-14: Installable Linux package (branch claude/project-thread-ffu21y)
-- `cargo deb` packaging in Cargo.toml: /usr/bin/snapmark, app-menu entry (linux/snapmark.desktop), icon (linux/snapmark.svg); depends on wl-clipboard and libnotify-bin. Version 0.2.0.
+- `cargo deb` packaging in Cargo.toml: /usr/bin/snapmark, app-menu entry (linux/snapmark.desktop), icon (linux/snapmark.svg). Version 0.2.0. No runtime packages: clipboard via wl-clipboard-rs (a `snapmark --serve-clipboard MIME` child serves each copy; falls back to wl-copy if the compositor lacks data control), notifications via notify-rust.
 - .github/workflows/linux.yml builds snapmark-linux-amd64.deb on ubuntu-24.04 (revision = run number) and attaches it to v* releases.
 - linux/install.sh installs the latest release's .deb and turns an old ~/.local/bin/snapmark into a link to /usr/bin/snapmark so existing shortcuts keep working.
 ### 2026-12-14: Native macOS build (branch claude/project-thread-tmzet1)

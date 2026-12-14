@@ -115,6 +115,8 @@ fn main() {
         Some("--render-test") => render_test(args.get(2).map_or("render-test.png", |s| s)),
         Some("--shot") => shot(&config),
         #[cfg(target_os = "linux")]
+        Some("--serve-clipboard") => export::serve_clipboard(args.get(2).map_or("image/png", |s| s)),
+        #[cfg(target_os = "linux")]
         None => shot(&config),
         #[cfg(target_os = "macos")]
         None => mac::agent::run(&config),

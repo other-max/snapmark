@@ -124,43 +124,105 @@ pub fn save(png: &[u8], dir: &std::path::Path) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
+/// Clipboard and notifications on Linux, built in (no wl-copy or notify-send needed).
+///
+/// A Wayland clipboard entry lives only as long as some process serves it, so each copy
+/// starts a copy of snapmark (`--serve-clipboard MIME`) that offers the data until
+/// something else is copied, like wl-copy does. If the compositor lacks the
+/// data-control protocol that this needs, wl-copy is used instead when it is installed.
 #[cfg(target_os = "linux")]
-/// wl-copy forks into the background and keeps serving the image after we exit.
-pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
-    let mut child = Command::new("wl-copy")
-        .args(["--type", "image/png"])
-        .stdin(Stdio::piped())
-        .spawn()?;
-    child.stdin.take().unwrap().write_all(png)?;
-    let status = child.wait()?;
-    if !status.success() {
-        return Err(std::io::Error::other(format!("wl-copy exited with {status}")));
+fn serve(mime: &str, data: &[u8]) -> std::io::Result<()> {
+    let spawn = |cmd: &mut Command| -> std::io::Result<()> {
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+        child.stdin.take().unwrap().write_all(data)?;
+        // The server reports "ready" (or an error) on stderr once it owns the clipboard.
+        let mut err = child.stderr.take().unwrap();
+        let mut line = Vec::new();
+        let mut byte = [0u8; 1];
+        while let Ok(1) = std::io::Read::read(&mut err, &mut byte) {
+            if byte[0] == b'\n' {
+                break;
+            }
+            line.push(byte[0]);
+        }
+        let line = String::from_utf8_lossy(&line).into_owned();
+        if line == "ready" {
+            return Ok(());
+        }
+        let _ = child.wait();
+        Err(std::io::Error::other(if line.is_empty() { "clipboard server exited".into() } else { line }))
+    };
+    let exe = std::env::current_exe()?;
+    match spawn(Command::new(exe).args(["--serve-clipboard", mime])) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let mut wl = Command::new("wl-copy");
+            if mime.starts_with("text/") { wl.arg("-n") } else { wl.args(["--type", mime]) };
+            let mut child = wl.stdin(Stdio::piped()).spawn().map_err(|_| e)?;
+            child.stdin.take().unwrap().write_all(data)?;
+            let status = child.wait()?;
+            if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("wl-copy exited with {status}"))) }
+        }
     }
-    Ok(())
+}
+
+/// `snapmark --serve-clipboard MIME`: reads the data on stdin and serves it as the
+/// clipboard until another app takes it over. Prints "ready" or an error on stderr.
+#[cfg(target_os = "linux")]
+pub fn serve_clipboard(mime: &str) {
+    use std::io::Read;
+    use wl_clipboard_rs::copy::{MimeType, Options, ServeRequests, Source};
+    let mut data = Vec::new();
+    if let Err(e) = std::io::stdin().read_to_end(&mut data) {
+        eprintln!("{e}");
+        return;
+    }
+    let mime = if mime.starts_with("text/") { MimeType::Text } else { MimeType::Specific(mime.to_string()) };
+    let mut opts = Options::new();
+    opts.serve_requests(ServeRequests::Unlimited).foreground(true);
+    let prepared = match opts.prepare_copy(Source::Bytes(data.into_boxed_slice()), mime) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return;
+        }
+    };
+    eprintln!("ready");
+    // snapmark stops reading stderr after "ready"; later writes would just fail quietly.
+    let _ = prepared.serve();
+}
+
+#[cfg(target_os = "linux")]
+pub fn copy_to_clipboard(png: &[u8]) -> std::io::Result<()> {
+    serve("image/png", png)
 }
 
 #[cfg(target_os = "linux")]
 pub fn copy_text(text: &str) {
-    let _ = Command::new("wl-copy").arg("-n").arg(text).status();
+    if let Err(e) = serve("text/plain;charset=utf-8", text.as_bytes()) {
+        eprintln!("snapmark: clipboard failed: {e}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn show_notification(icon: &str, body: &str) {
+    let _ = notify_rust::Notification::new()
+        .appname("Snapmark")
+        .summary("Screenshot copied")
+        .body(body)
+        .icon(icon)
+        .show();
 }
 
 #[cfg(target_os = "linux")]
 pub fn notify(path: &std::path::Path) {
     let p = path.display().to_string();
-    let _ = Command::new("notify-send")
-        .args(["-a", "Snapmark", "-i", &p, "Screenshot copied", &p])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    show_notification(&p, &p);
 }
 
 #[cfg(target_os = "linux")]
 pub fn notify_copied() {
-    let _ = Command::new("notify-send")
-        .args(["-a", "Snapmark", "-i", "edit-copy", "Screenshot copied", "On the clipboard (not saved)"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+    show_notification("edit-copy", "On the clipboard (not saved)");
 }
 
 #[cfg(target_os = "macos")]

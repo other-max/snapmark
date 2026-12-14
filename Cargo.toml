@@ -22,6 +22,8 @@ rustix = { version = "1.1.6", features = ["fs", "mm"] }
 smithay-client-toolkit = "0.21"
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["staging", "client"] }
+wl-clipboard-rs = "0.9"
+notify-rust = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
@@ -53,7 +55,8 @@ debug = false
 maintainer = "Max <223002376+other-max@users.noreply.github.com>"
 section = "graphics"
 priority = "optional"
-depends = "$auto, wl-clipboard, libnotify-bin"
+depends = "$auto"
+suggests = "wl-clipboard"
 extended-description = """\
 Press a shortcut: every monitor freezes and dims. Drag a region, annotate it in \
 place (arrows, boxes, step markers, text, emoji) and press Enter. The result is saved \
