@@ -27,23 +27,61 @@ use tiny_skia::Pixmap;
 
 use crate::capture::OutputImage;
 use crate::doc::{self, p, Handle, Obj, Rgb, P, PALETTE};
+use crate::config::{State, ToolPref};
 use crate::export;
+use crate::keys::{Action, CtrlAction, Keymap};
 use crate::render::{self, Renderer};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tool { Select, Arrow, Line, Rect, XBox, Step, Text, Emoji }
 
-/// (tool, name for the tooltip, hotkey).
+/// (tool, name for the tooltip, key in the state file). Hotkeys live in keys.rs.
 const TOOLS: [(Tool, &str, &str); 8] = [
-    (Tool::Select, "Select", "v"),
-    (Tool::Arrow, "Arrow", "a"),
-    (Tool::Line, "Line", "l"),
-    (Tool::Rect, "Box", "b"),
-    (Tool::XBox, "X-box", "x"),
-    (Tool::Step, "Step incrementor", "i"),
-    (Tool::Text, "Text", "t"),
-    (Tool::Emoji, "Emoji", "e"),
+    (Tool::Select, "Select", "select"),
+    (Tool::Arrow, "Arrow", "arrow"),
+    (Tool::Line, "Line", "line"),
+    (Tool::Rect, "Box", "box"),
+    (Tool::XBox, "X-box", "xbox"),
+    (Tool::Step, "Step incrementor", "step"),
+    (Tool::Text, "Text", "text"),
+    (Tool::Emoji, "Emoji", "emoji"),
 ];
+
+fn tool_index(t: Tool) -> usize {
+    TOOLS.iter().position(|(x, _, _)| *x == t).unwrap_or(0)
+}
+
+/// The tool that makes this kind of object, so its colour and size go to that tool.
+fn tool_of(o: &Obj) -> Tool {
+    match o {
+        Obj::Arrow { head: true, .. } => Tool::Arrow,
+        Obj::Arrow { .. } => Tool::Line,
+        Obj::Rect { cross: true, .. } => Tool::XBox,
+        Obj::Rect { .. } => Tool::Rect,
+        Obj::Step { .. } => Tool::Step,
+        Obj::Text { .. } => Tool::Text,
+        Obj::Emoji { .. } => Tool::Emoji,
+    }
+}
+
+/// Which S/M/L preset the object is at, or None if it was resized freely.
+fn size_index(o: &Obj) -> Option<usize> {
+    let (v, presets) = match o {
+        Obj::Arrow { width, .. } | Obj::Rect { width, .. } => (*width, &STROKE),
+        Obj::Step { r, .. } => (*r, &STEP_R),
+        Obj::Text { size, .. } => (*size, &TEXT_PX),
+        Obj::Emoji { size, .. } => (*size, &EMOJI_PX),
+    };
+    presets.iter().position(|x| (x - v).abs() < 0.01)
+}
+
+fn obj_color(o: &Obj) -> Option<Rgb> {
+    match o {
+        Obj::Arrow { color, .. } | Obj::Rect { color, .. } | Obj::Step { color, .. }
+        | Obj::Text { color, .. } => Some(*color),
+        Obj::Emoji { .. } => None,
+    }
+}
 
 fn tool_icon(t: Tool) -> cosmic::widget::icon::Handle {
     match t {
@@ -83,7 +121,9 @@ const TOL: f32 = 6.0;
 const GRAB: f32 = 9.0;
 const ROT_GAP: f32 = 28.0;
 /// Rough toolbar footprint, for placing it next to the region.
-const BAR_W: f32 = 940.0;
+const BAR_W: f32 = 790.0;
+/// Extra width of the step-number controls, shown only while they apply.
+const STEP_W: f32 = 150.0;
 const BAR_H: f32 = 52.0;
 const EMOJI_ROWS_H: f32 = 96.0;
 
@@ -127,7 +167,7 @@ pub enum Msg {
     Move { q: P },
     Release,
     Mods(keyboard::Modifiers),
-    Key { key: keyboard::Key, mods: keyboard::Modifiers, text: Option<String> },
+    Key { key: keyboard::Key, physical: keyboard::key::Physical, mods: keyboard::Modifiers, text: Option<String> },
     Undo,
     Redo,
     Delete,
@@ -178,8 +218,9 @@ pub struct Editor {
     /// The composite the current `view` tiles were cut from.
     last_pm: Option<Pixmap>,
     tool: Tool,
-    color: Rgb,
-    size: usize,
+    /// Colour and size per tool, indexed like TOOLS; saved between captures.
+    prefs: [(Rgb, usize); 8],
+    keys: Keymap,
     emoji: &'static str,
     step_next: u32,
     step_base: u32,
@@ -202,13 +243,14 @@ pub type Outcome = std::sync::Arc<std::sync::Mutex<Option<(export::Rgba, bool)>>
 pub struct Flags {
     pub images: Vec<OutputImage>,
     pub outcome: Outcome,
+    pub keys: Keymap,
 }
 
 /// Runs the overlay; returns the annotated region, or None if cancelled.
-pub fn run(images: Vec<OutputImage>) -> Option<(export::Rgba, bool)> {
+pub fn run(images: Vec<OutputImage>, keys: Keymap) -> Option<(export::Rgba, bool)> {
     let outcome: Outcome = Default::default();
     let settings = Settings::default().no_main_window(true).exit_on_close(false);
-    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, outcome: outcome.clone() }) {
+    if let Err(e) = cosmic::app::run::<Editor>(settings, Flags { images, outcome: outcome.clone(), keys }) {
         eprintln!("snapmark: editor failed: {e}");
     }
     outcome.lock().ok()?.take()
@@ -284,6 +326,55 @@ fn dim_tiles(img: &OutputImage) -> Tiles {
 }
 
 impl Editor {
+    fn pref(&self, t: Tool) -> (Rgb, usize) {
+        self.prefs[tool_index(t)]
+    }
+
+    /// The tool whose colour and size the toolbar edits: the selected object's, else the
+    /// current tool's.
+    fn pref_tool(&self) -> Tool {
+        self.selected.map_or(self.tool, |i| tool_of(&self.objs[i]))
+    }
+
+    /// Colour and size the toolbar highlights. A selected object shows its own; a freely
+    /// resized one highlights no size.
+    fn shown(&self) -> (Option<Rgb>, Option<usize>) {
+        match self.selected.map(|i| &self.objs[i]) {
+            Some(o) => (obj_color(o), size_index(o)),
+            None => {
+                let (c, s) = self.pref(self.tool);
+                (Some(c), Some(s))
+            }
+        }
+    }
+
+    fn load_prefs(&mut self) {
+        let st = State::load();
+        for (i, (_, _, name)) in TOOLS.iter().enumerate() {
+            if let Some(tp) = st.tools.get(*name) {
+                self.prefs[i] = (PALETTE[tp.color.min(PALETTE.len() - 1)], tp.size.min(2));
+            }
+        }
+    }
+
+    fn save_prefs(&self) {
+        let mut st = State::default();
+        for (i, (_, _, name)) in TOOLS.iter().enumerate() {
+            let (c, size) = self.prefs[i];
+            let color = PALETTE.iter().position(|x| *x == c).unwrap_or(0);
+            st.tools.insert(name.to_string(), ToolPref { color, size });
+        }
+        st.save();
+    }
+
+    fn show_step_controls(&self) -> bool {
+        self.tool == Tool::Step || self.selected.is_some_and(|i| matches!(self.objs[i], Obj::Step { .. }))
+    }
+
+    fn bar_w(&self) -> f32 {
+        BAR_W + if self.show_step_controls() { STEP_W } else { 0.0 }
+    }
+
     fn snapshot(&mut self) {
         self.undo.push(self.objs.clone());
         if self.undo.len() > 300 {
@@ -370,7 +461,8 @@ impl Editor {
         });
         let mut pm = self.compose(self.editing);
         // Text being typed keeps its top-left corner still and grows right/down.
-        if let (Some(i), Some(m0)) = (self.editing, before) {
+        let resizing = matches!(self.drag, Drag::Resize { .. });
+        if let (Some(i), Some(m0), false) = (self.editing, before, resizing) {
             if let Obj::Text { center, measured, rot, .. } = &mut self.objs[i] {
                 let d = p(measured.0 - m0.0, measured.1 - m0.1).mul(0.5);
                 if d.len() > 0.01 {
@@ -474,6 +566,14 @@ impl Editor {
         self.last_press = (now, q);
 
         if let Some(ei) = self.editing {
+            // The box's corner and rotate handles work while typing; the edit's undo
+            // step already covers them.
+            if !right {
+                if let Some(d) = self.handle_drag(ei, q) {
+                    self.drag = d;
+                    return;
+                }
+            }
             if !right && self.objs[ei].hit(q, TOL) {
                 self.drag = Drag::Move { idx: ei, start: q, last: q, click_adds: false };
                 return;
@@ -503,32 +603,9 @@ impl Editor {
 
         // Handles of the selected object.
         if let Some(si) = self.selected {
-            let handles = self.objs[si].handles(ROT_GAP);
-            if let Some((h, hp)) = handles.iter().rev().find(|(_, hp)| hp.dist(q) <= GRAB).copied() {
+            if let Some(d) = self.handle_drag(si, q) {
                 self.snapshot();
-                self.drag = match h {
-                    Handle::Point(i) => Drag::Point { idx: si, i },
-                    Handle::Corner(i) => match &self.objs[si] {
-                        Obj::Rect { center, size, rot, .. } => {
-                            Drag::Corner { idx: si, fixed: doc::opposite_corner(*center, *size, *rot, i) }
-                        }
-                        _ => Drag::None,
-                    },
-                    Handle::StepTip => {
-                        let broken = match &self.objs[si] {
-                            Obj::Step { center, tip, r, .. } => tip.dist(*center) > doc::step_default_len(*r) + 1.0,
-                            _ => false,
-                        };
-                        Drag::StepTip { idx: si, broken }
-                    }
-                    Handle::Resize(_) => match &self.objs[si] {
-                        Obj::Text { center, size, .. } | Obj::Emoji { center, size, .. } => {
-                            Drag::Resize { idx: si, d0: hp.dist(*center).max(1.0), s0: *size }
-                        }
-                        _ => Drag::None,
-                    },
-                    Handle::Rotate => Drag::Rotate { idx: si },
-                };
+                self.drag = d;
                 return;
             }
         }
@@ -586,7 +663,7 @@ impl Editor {
         }
 
         // Empty space inside the region: create with the current tool.
-        let (color, size) = (self.color, self.size);
+        let (color, size) = self.pref(self.tool);
         match self.tool {
             Tool::Select => self.selected = None,
             Tool::Arrow | Tool::Line => {
@@ -634,6 +711,36 @@ impl Editor {
         }
     }
 
+    /// The drag that grabbing a handle of object `si` at `q` would start, if any.
+    fn handle_drag(&self, si: usize, q: P) -> Option<Drag> {
+        let handles = self.objs[si].handles(ROT_GAP);
+        let (h, hp) = handles.iter().rev().find(|(_, hp)| hp.dist(q) <= GRAB).copied()?;
+        let d = match h {
+            Handle::Point(i) => Drag::Point { idx: si, i },
+            Handle::Corner(i) => match &self.objs[si] {
+                Obj::Rect { center, size, rot, .. } => {
+                    Drag::Corner { idx: si, fixed: doc::opposite_corner(*center, *size, *rot, i) }
+                }
+                _ => Drag::None,
+            },
+            Handle::StepTip => {
+                let broken = match &self.objs[si] {
+                    Obj::Step { center, tip, r, .. } => tip.dist(*center) > doc::step_default_len(*r) + 1.0,
+                    _ => false,
+                };
+                Drag::StepTip { idx: si, broken }
+            }
+            Handle::Resize(_) => match &self.objs[si] {
+                Obj::Text { center, size, .. } | Obj::Emoji { center, size, .. } => {
+                    Drag::Resize { idx: si, d0: hp.dist(*center).max(1.0), s0: *size }
+                }
+                _ => Drag::None,
+            },
+            Handle::Rotate => Drag::Rotate { idx: si },
+        };
+        Some(d)
+    }
+
     fn add_anchor(&mut self, oi: usize, q: P) {
         self.snapshot();
         let mut new_i = None;
@@ -661,7 +768,7 @@ impl Editor {
                 let (tid, color) = (*tid, *color);
                 self.snapshot();
                 let idx = self.new_obj(Obj::Arrow {
-                    pts: vec![tail, q], color, width: STROKE[self.size], head: true, from: Some(tid),
+                    pts: vec![tail, q], color, width: STROKE[self.pref(Tool::Arrow).1], head: true, from: Some(tid),
                 });
                 self.drag = Drag::Create { idx, start: q, broken: false };
             }
@@ -790,7 +897,8 @@ impl Editor {
         }
     }
 
-    fn key(&mut self, key: keyboard::Key, mods: keyboard::Modifiers, text: Option<String>) -> Task<Msg> {
+    fn key(&mut self, key: keyboard::Key, physical: keyboard::key::Physical, mods: keyboard::Modifiers,
+        text: Option<String>) -> Task<Msg> {
         use keyboard::Key;
         let ctrl = mods.control();
         if let Some(ei) = self.editing {
@@ -814,6 +922,20 @@ impl Editor {
             }
             return Task::none();
         }
+        if ctrl {
+            if let Some(a) = self.keys.ctrl_action(&physical, mods.shift()) {
+                return self.update_msg(match a {
+                    CtrlAction::Undo => Msg::Undo,
+                    CtrlAction::Redo => Msg::Redo,
+                    CtrlAction::Copy => Msg::Copy,
+                    CtrlAction::Save => Msg::Done,
+                });
+            }
+        } else if !mods.alt() && !mods.logo() {
+            if let Some(a) = self.keys.action(&physical, mods.shift()) {
+                return self.action(a);
+            }
+        }
         match key.as_ref() {
             Key::Character("z") if ctrl && mods.shift() => return self.update_msg(Msg::Redo),
             Key::Character("Z") if ctrl => return self.update_msg(Msg::Redo),
@@ -834,9 +956,7 @@ impl Editor {
             Key::Character("[") => return self.update_msg(Msg::StepDelta(-1)),
             Key::Character("]") => return self.update_msg(Msg::StepDelta(1)),
             Key::Character(c) if !ctrl => {
-                if let Some((t, _, _)) = TOOLS.iter().find(|(_, _, k)| *k == c) {
-                    self.tool = *t;
-                } else if let Some(d) = c.chars().next().and_then(|ch| ch.to_digit(10)) {
+                if let Some(d) = c.chars().next().and_then(|ch| ch.to_digit(10)) {
                     if (1..=8).contains(&d) {
                         return self.update_msg(Msg::Color(PALETTE[d as usize - 1]));
                     }
@@ -845,6 +965,26 @@ impl Editor {
             _ => {}
         }
         Task::none()
+    }
+
+    fn action(&mut self, a: Action) -> Task<Msg> {
+        let (color, size) = self.shown();
+        let size = size.unwrap_or(self.pref(self.pref_tool()).1);
+        let ci = color.and_then(|c| PALETTE.iter().position(|x| *x == c)).unwrap_or(0);
+        let n = PALETTE.len();
+        let msg = match a {
+            Action::Tool(t) => Msg::Tool(t),
+            Action::Smaller => Msg::Size(size.saturating_sub(1)),
+            Action::Bigger => Msg::Size((size + 1).min(2)),
+            Action::NextColor => Msg::Color(PALETTE[(ci + 1) % n]),
+            Action::PrevColor => Msg::Color(PALETTE[(ci + n - 1) % n]),
+            Action::StepDown => Msg::StepDelta(-1),
+            Action::StepUp => Msg::StepDelta(1),
+            Action::Delete => Msg::Delete,
+            Action::Copy => Msg::Copy,
+            Action::CopySave => Msg::Done,
+        };
+        self.update_msg(msg)
     }
 
     fn finish(&mut self, save: bool) {
@@ -899,13 +1039,21 @@ impl Editor {
             Msg::Tool(t) => {
                 self.finish_editing();
                 self.tool = t;
+                // Picking a drawing tool lets go of the last object, so the colour and
+                // size buttons now set what this tool draws next.
+                if t != Tool::Select {
+                    self.selected = None;
+                }
             }
             Msg::Color(c) => {
-                self.color = c;
+                let i = tool_index(self.pref_tool());
+                self.prefs[i].0 = c;
                 self.apply_to_selected(|o| o.set_color(c));
             }
             Msg::Size(s) => {
-                self.size = s;
+                // Also snaps a freely resized text or emoji back to the preset.
+                let i = tool_index(self.pref_tool());
+                self.prefs[i].1 = s;
                 self.apply_to_selected(|o| match o {
                     Obj::Arrow { width, .. } | Obj::Rect { width, .. } => *width = STROKE[s],
                     Obj::Step { r, center, tip, .. } => {
@@ -956,8 +1104,8 @@ impl Editor {
                 self.mods = m;
                 changed = false;
             }
-            Msg::Key { key, mods, text } => {
-                let t = self.key(key, mods, text);
+            Msg::Key { key, physical, mods, text } => {
+                let t = self.key(key, physical, mods, text);
                 self.refresh();
                 return t;
             }
@@ -991,10 +1139,12 @@ impl Editor {
                     return Task::none();
                 }
                 self.finish(matches!(m, Msg::Done));
+                self.save_prefs();
                 return cosmic::iced::exit();
             }
             Msg::Discard => {
                 self.finished = true;
+                self.save_prefs();
                 return cosmic::iced::exit();
             }
         }
@@ -1011,13 +1161,15 @@ impl Editor {
 
     fn toolbar(&self) -> Element<'_, Msg> {
         let mut row = widget::Row::new().spacing(4).align_y(cosmic::iced::Alignment::Center);
-        for (t, name, key) in TOOLS {
-            let tip = format!("{name}  ({})", key.to_uppercase());
+        let km = &self.keys;
+        let (shown_color, shown_size) = self.shown();
+        for (t, name, _) in TOOLS {
+            let tip = format!("{name}  ({})", km.label(Action::Tool(t)));
             row = row.push(icon_btn(tool_icon(t), tip, Msg::Tool(t), self.tool == t));
         }
         row = row.push(widget::Space::new().width(8));
         for c in PALETTE {
-            let sel = c == self.color;
+            let sel = Some(c) == shown_color;
             let swatch = widget::container(widget::Space::new().width(18).height(18)).class(
                 cosmic::theme::Container::custom(move |theme| icontainer::Style {
                     background: Some(Color::from_rgb8(c.0, c.1, c.2).into()),
@@ -1032,30 +1184,48 @@ impl Editor {
             let n = PALETTE.iter().position(|x| *x == c).unwrap_or(0) + 1;
             row = row.push(widget::tooltip(
                 widget::button::custom(swatch).padding(3).class(cosmic::theme::Button::Text).on_press(Msg::Color(c)),
-                widget::text::body(format!("Colour  ({n})")),
+                widget::text::body(format!(
+                    "Colour  ({n}; {} / {} cycles)",
+                    km.label(Action::NextColor),
+                    km.label(Action::PrevColor)
+                )),
                 widget::tooltip::Position::Bottom,
             ));
         }
         row = row.push(widget::Space::new().width(8));
+        let (smaller, bigger) = (km.label(Action::Smaller), km.label(Action::Bigger));
         for (i, l) in ["S", "M", "L"].into_iter().enumerate() {
-            row = row.push(Self::btn(l, Msg::Size(i), self.size == i));
+            let b = Self::btn(l, Msg::Size(i), shown_size == Some(i));
+            let tip = format!("Size  ({smaller} smaller, {bigger} bigger)");
+            row = row.push(widget::tooltip(b, widget::text::body(tip), widget::tooltip::Position::Bottom));
         }
         row = row.push(widget::Space::new().width(8));
-        let step_label = match self.selected.map(|i| &self.objs[i]) {
-            Some(Obj::Step { n, .. }) => format!("Step {n}"),
-            _ => format!("Next {}", self.step_next),
-        };
+        // Step numbering only matters while placing or editing step markers.
+        if self.show_step_controls() {
+            let step_label = match self.selected.map(|i| &self.objs[i]) {
+                Some(Obj::Step { n, .. }) => format!("Step {n}"),
+                _ => format!("Next {}", self.step_next),
+            };
+            let down = format!("Lower step number  ({} or [)", km.label(Action::StepDown));
+            let up = format!("Raise step number  ({} or ])", km.label(Action::StepUp));
+            row = row
+                .push(icon_btn(crate::icons::minus(), down, Msg::StepDelta(-1), false))
+                .push(widget::text::body(step_label))
+                .push(icon_btn(crate::icons::plus(), up, Msg::StepDelta(1), false))
+                .push(widget::Space::new().width(8));
+        }
+        let save = format!(
+            "{}, {} or Enter",
+            km.label(Action::CopySave),
+            km.ctrl_label(CtrlAction::Save)
+        );
         row = row
-            .push(icon_btn(crate::icons::minus(), "Lower step number  ([)".into(), Msg::StepDelta(-1), false))
-            .push(widget::text::body(step_label))
-            .push(icon_btn(crate::icons::plus(), "Raise step number  (])".into(), Msg::StepDelta(1), false))
-            .push(widget::Space::new().width(8))
-            .push(icon_btn(crate::icons::undo(), "Undo  (Ctrl+Z)".into(), Msg::Undo, false))
-            .push(icon_btn(crate::icons::redo(), "Redo  (Ctrl+Shift+Z)".into(), Msg::Redo, false))
+            .push(icon_btn(crate::icons::undo(), format!("Undo  ({})", km.ctrl_label(CtrlAction::Undo)), Msg::Undo, false))
+            .push(icon_btn(crate::icons::redo(), format!("Redo  ({})", km.ctrl_label(CtrlAction::Redo)), Msg::Redo, false))
             .push(widget::Space::new().width(8))
             .push(icon_btn(crate::icons::close(), "Discard  (Esc)".into(), Msg::Discard, false))
-            .push(icon_btn(crate::icons::copy(), "Copy to clipboard  (Ctrl+C)".into(), Msg::Copy, false))
-            .push(icon_btn(crate::icons::copy_save(), "Copy and save  (Enter or Ctrl+S)".into(), Msg::Done, true));
+            .push(icon_btn(crate::icons::copy(), format!("Copy to clipboard  ({} or {})", km.label(Action::Copy), km.ctrl_label(CtrlAction::Copy)), Msg::Copy, false))
+            .push(icon_btn(crate::icons::copy_save(), format!("Copy and save  ({save})"), Msg::Done, true));
 
         let mut col = widget::Column::new().spacing(6).push(row);
         if self.tool == Tool::Emoji {
@@ -1066,7 +1236,7 @@ impl Editor {
                     if *e == self.emoji { b.class(cosmic::theme::Button::Suggested).into() } else { b.class(cosmic::theme::Button::Text).into() }
                 })
                 .collect();
-            col = col.push(widget::container(widget::flex_row(em).spacing(2)).width(Length::Fixed(BAR_W - 24.0)));
+            col = col.push(widget::container(widget::flex_row(em).spacing(2)).width(Length::Fixed(self.bar_w() - 24.0)));
         }
         let card = widget::container(col).padding([6, 10]).class(Self::card_style());
         // Swallow clicks on the card's background so they don't reach the canvas.
@@ -1117,7 +1287,8 @@ impl Editor {
         let (sx, sy) = s.pos?;
         let (sw, sh) = (s.image.width as f32, s.image.height as f32);
         let h = BAR_H + if self.tool == Tool::Emoji { EMOJI_ROWS_H } else { 0.0 };
-        let x = (r.x + r.w / 2.0 - sx - BAR_W / 2.0).clamp(8.0, (sw - BAR_W - 8.0).max(8.0));
+        let bw = self.bar_w();
+        let x = (r.x + r.w / 2.0 - sx - bw / 2.0).clamp(8.0, (sw - bw - 8.0).max(8.0));
         let mut y = r.y + r.h - sy + 12.0;
         if y + h > sh - 8.0 {
             y = r.y - sy - h - 12.0;
@@ -1155,8 +1326,8 @@ impl cosmic::Application for Editor {
             view: None,
             last_pm: None,
             tool: Tool::Arrow,
-            color: PALETTE[0],
-            size: 1,
+            prefs: [(PALETTE[0], 1); 8],
+            keys: flags.keys,
             emoji: EMOJI[0],
             step_next: 1,
             step_base: 1,
@@ -1171,6 +1342,7 @@ impl cosmic::Application for Editor {
             finished: false,
         };
         let mut ed = ed;
+        ed.load_prefs();
         // Debug/demo: SNAPMARK_DEBUG_REGION="x,y,w,h" starts with a region and samples.
         if let Some(v) = std::env::var("SNAPMARK_DEBUG_REGION").ok() {
             let n: Vec<f32> = v.split(',').filter_map(|t| t.trim().parse().ok()).collect();
@@ -1323,9 +1495,10 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
                 Some(canvas::Action::publish(Msg::Release).and_capture())
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => Some(canvas::Action::publish(Msg::Mods(*m))),
-            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, text, .. }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, text, .. }) => {
                 Some(canvas::Action::publish(Msg::Key {
                     key: key.clone(),
+                    physical: *physical_key,
                     mods: *modifiers,
                     text: text.as_ref().map(|t| t.to_string()),
                 }).and_capture())
@@ -1440,5 +1613,31 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for View<'_> {
             },
             _ => mouse::Interaction::Crosshair,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freely_resized_text_has_no_preset_until_snapped() {
+        let mut t = Obj::Text {
+            center: p(0.0, 0.0), text: "hi".into(), size: TEXT_PX[1], rot: 0.0, color: PALETTE[0],
+            measured: (0.0, 0.0), tid: 0,
+        };
+        assert_eq!(size_index(&t), Some(1));
+        if let Obj::Text { size, .. } = &mut t { *size = 27.0; }
+        assert_eq!(size_index(&t), None);
+        assert_eq!(tool_of(&t), Tool::Text);
+    }
+
+    #[test]
+    fn objects_map_to_the_tool_that_draws_them() {
+        let line = Obj::Arrow { pts: vec![], color: PALETTE[0], width: STROKE[0], head: false, from: None };
+        let xbox = Obj::Rect { center: p(0.0, 0.0), size: (1.0, 1.0), rot: 0.0, color: PALETTE[0], width: STROKE[2], cross: true };
+        assert_eq!(tool_of(&line), Tool::Line);
+        assert_eq!(tool_of(&xbox), Tool::XBox);
+        assert_eq!(size_index(&xbox), Some(2));
     }
 }

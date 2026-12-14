@@ -9,6 +9,7 @@ mod doc;
 mod editor;
 mod export;
 mod icons;
+mod keys;
 mod render;
 
 fn render_test(out: &str) {
@@ -89,6 +90,14 @@ fn save_and_copy(img: export::Rgba, save: bool, config: &config::Config) {
     }
 }
 
+fn keymap(config: &config::Config) -> keys::Keymap {
+    let (km, warnings) = keys::Keymap::new(config.left_handed, &config.keys);
+    for w in warnings {
+        eprintln!("snapmark: {w}");
+    }
+    km
+}
+
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args: Vec<String> = std::env::args().collect();
@@ -98,7 +107,7 @@ fn main() {
         Some(other) => eprintln!("snapmark: unknown argument {other}"),
         None => match capture::capture_all() {
             Ok(images) => {
-                if let Some((img, save)) = editor::run(images) {
+                if let Some((img, save)) = editor::run(images, keymap(&config)) {
                     save_and_copy(img, save, &config);
                 }
             }

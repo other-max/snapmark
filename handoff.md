@@ -18,6 +18,7 @@ Use it day to day and collect rough edges; nothing is queued.
 - 2026-12-11: Both COSMIC shortcuts Super+Ctrl+Alt+Shift+S and +A run ~/.local/bin/snapmark; the old file is at ~/.config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom.bak-2026-12-11-snapmark (Max).
 - 2026-12-12: Ctrl+C copies only; Enter and Ctrl+S copy and save (Max asked for separate copy and copy-and-save buttons).
 - 2026-12-12: Step tool hotkey is I for "incrementor" (Max).
+- 2026-12-13: Shortcuts all on the left half, with a left-handed mirror option (Max).
 - 2026-12-12: Public repo on other-max, MIT license, commits authored with the GitHub no-reply address (Max).
 
 ## Notes for the next session
@@ -27,6 +28,13 @@ Use it day to day and collect rough edges; nothing is queued.
 - `snapmark --render-test out.png` renders every annotation type; `SNAPMARK_DEBUG_REGION=x,y,w,h snapmark` opens with a preset region and samples. ydotool on this machine cannot hold buttons, so drags must be tested by hand.
 
 ## Session log
+### 2026-12-13: Per-tool settings, left-hand keys, text resize (branch claude/project-thread-ky39ko)
+- Colour and size remembered per tool, saved to ~/.local/state/snapmark/state.toml on exit.
+- Step-number controls show only for the step tool or a selected step marker.
+- All single-key shortcuts moved to the left half (physical key codes); `left_handed = true` mirrors them. Line is now S and step is C (were L and I).
+- Text corner handles work while typing; S/M/L snaps a resized text back.
+- Z copies, Shift+Z copies and saves; a `[keys]` table in config.toml rebinds any single-key shortcut.
+
 ### 2026-12-12: Copy-only and copy-and-save buttons (master)
 - Done button replaced by two icons: Copy (Ctrl+C, clipboard only, no file) and Copy and save (Enter or Ctrl+S, the old behaviour).
 - Copy-only skips the path entry and shows a "not saved" notification.

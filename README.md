@@ -11,12 +11,44 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 - **Region** stays editable: 8 resize handles, drag the border to move it, drag outside for a new one. Works across monitors.
 - **Arrows and lines**: right-click the shaft to add a bend anchor (right-click an anchor to remove it); drag an anchor to bend, drag the shaft to move. Anchors show on hover and never appear in the export.
 - **Boxes and X-boxes** (box with both diagonals): corner resize, rotate handle.
-- **Step markers**: auto-numbered; the pointer sticks at a default length until you pull past it. `−`/`+` or `[`/`]` change the number.
-- **Text** on a coloured field: 4-corner resize, rotate. Double-click and drag a text box to pull out an arrow whose tail stays attached to the box.
+- **Step markers**: auto-numbered; the pointer sticks at a default length until you pull past it. The step-number controls appear only while the step tool or a step marker is selected; `Q`/`W` or `[`/`]` change the number.
+- **Text** on a coloured field: 4-corner resize (also while typing), rotate; S/M/L snap back to presets. Double-click and drag a text box to pull out an arrow whose tail stays attached to the box.
 - **Emoji** pack: 4-corner resize, rotate; S/M/L snap back to presets.
-- Icon toolbar with tooltips. Tool keys: **V** select, **A** arrow, **L** line, **B** box, **X** X-box, **I** step incrementor, **T** text, **E** emoji.
-- Colours (keys 1–8), S/M/L sizes, undo/redo (Ctrl+Z / Ctrl+Shift+Z), Delete.
-- **Copy and save** (Enter or Ctrl+S): saves the PNG and copies it. **Copy** (Ctrl+C): clipboard only, no file. **Esc**: deselect, then cancel.
+- Each tool remembers its own colour and S/M/L size, across captures too (kept in `~/.local/state/snapmark/state.toml`).
+- Icon toolbar with tooltips that show each key. Colours 1–8, undo/redo, Delete.
+- **Copy and save** (Shift+Z, Ctrl+S or Enter): saves the PNG and copies it. **Copy** (Z or Ctrl+C): clipboard only, no file. **Esc**: deselect, then cancel.
+
+## Keys
+
+Every shortcut sits on the left half of the keyboard so the right hand stays on the mouse.
+Keys are matched by position, so they stay put on non-QWERTY layouts.
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| V | Select | D / F | Smaller / bigger |
+| A | Arrow | R / Shift+R | Next / previous colour |
+| S | Line | 1–8 | Colour |
+| B | Box | Q / W | Lower / raise step number |
+| X | X-box | G | Delete selected |
+| C | Step incrementor | Z or Ctrl+C | Copy |
+| T | Text | Shift+Z or Ctrl+S | Copy and save |
+| E | Emoji | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+
+**Left-handed?** Set `left_handed = true` in the config and the letter keys mirror onto the
+right half (A↔;, S↔L, D↔K, F↔J, Q↔P, V↔M, and so on), with Ctrl+/ undo, Ctrl+, copy and
+Ctrl+L save added. Enter, Delete, Backspace, `[`/`]`, Esc and the usual Ctrl keys work in both modes.
+
+**Your own keys.** Any single-key shortcut can be rebound in a `[keys]` table. Names: `select`,
+`arrow`, `line`, `box`, `xbox`, `step`, `text`, `emoji`, `smaller`, `bigger`, `next_color`,
+`prev_color`, `step_down`, `step_up`, `delete`, `copy`, `copy_save`. Keys: a letter, digit,
+punctuation (`;` `/` `.` `,` `'` `[` `]` `-` `=` `` ` `` `\`), `Space`, `Tab` or `F1`–`F12`, optionally
+with `Shift+`. A key you rebind is taken from whatever action had it. Tooltips show your keys.
+
+```toml
+[keys]
+copy_save = "Space"
+step = "Shift+S"
+```
 
 ## How it works
 
@@ -42,6 +74,7 @@ Bind `~/.local/bin/snapmark` to a key in COSMIC Settings → Keyboard → Custom
 
 ```toml
 save_dir = "~/Pictures/Screenshots"
+left_handed = false
 
 [shadow]
 enabled = true
