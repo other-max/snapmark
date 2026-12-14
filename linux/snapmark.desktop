@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Snapmark
+GenericName=Screenshot
+Comment=Capture a region and annotate it in place
+Exec=snapmark
+Icon=snapmark
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=screenshot;capture;annotate;arrow;markup;
+StartupNotify=false

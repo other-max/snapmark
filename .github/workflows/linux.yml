@@ -1,0 +1,56 @@
+name: Linux package
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Same base as Pop!_OS 24.04, so the package's library versions match.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libudev-dev libinput-dev \
+            libdbus-1-dev libfontconfig-dev libfreetype-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-deb
+            target
+          key: linux-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-cargo-
+
+      - name: Unit tests
+        run: cargo test
+
+      - name: Build .deb
+        run: |
+          command -v cargo-deb || cargo install cargo-deb --locked
+          # The run number makes every CI build a newer package than the last, so
+          # installing a later build always upgrades.
+          cargo deb --deb-revision ${{ github.run_number }} -o dist/
+          mv dist/*.deb dist/snapmark-linux-amd64.deb
+          dpkg-deb --info dist/snapmark-linux-amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapmark-linux-amd64
+          path: dist/snapmark-linux-amd64.deb
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/snapmark-linux-amd64.deb --title "Snapmark ${GITHUB_REF_NAME}" --notes "macOS (Apple Silicon and Intel) and Linux (amd64 .deb) builds." || gh release upload "${GITHUB_REF_NAME}" dist/snapmark-linux-amd64.deb --clobber

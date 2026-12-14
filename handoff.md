@@ -23,12 +23,16 @@ Use it day to day and collect rough edges; nothing is queued.
 - 2026-12-12: Public repo on other-max, MIT license, commits authored with the GitHub no-reply address (Max).
 
 ## Notes for the next session
-- After any rebuild, reinstall: `install -m755 target/release/snapmark ~/.local/bin/snapmark`.
+- Once the .deb is installed, update by re-running linux/install.sh (needs a v* release) rather than copying binaries into ~/.local/bin.
 - Inside one iced canvas, shapes draw under images, so images and handles live on separate canvas layers.
 - iced uploads images of 2 MB or more on a worker thread and skips them until ready (flicker); images are cut into 512 px tiles and unchanged tiles are reused.
 - `snapmark --render-test out.png` renders every annotation type; `SNAPMARK_DEBUG_REGION=x,y,w,h snapmark` opens with a preset region and samples. ydotool on this machine cannot hold buttons, so drags must be tested by hand.
 
 ## Session log
+### 2026-12-14: Installable Linux package (branch claude/project-thread-ffu21y)
+- `cargo deb` packaging in Cargo.toml: /usr/bin/snapmark, app-menu entry (linux/snapmark.desktop), icon (linux/snapmark.svg); depends on wl-clipboard and libnotify-bin. Version 0.2.0.
+- .github/workflows/linux.yml builds snapmark-linux-amd64.deb on ubuntu-24.04 (revision = run number) and attaches it to v* releases.
+- linux/install.sh installs the latest release's .deb and turns an old ~/.local/bin/snapmark into a link to /usr/bin/snapmark so existing shortcuts keep working.
 ### 2026-12-14: Native macOS build (branch claude/project-thread-tmzet1)
 - Max's work Mac is locked down (admin possible, no Homebrew); he chose a native build from this repo, built by GitHub Actions, with free signing.
 - src/mac/: ScreenCaptureKit capture at point size, overlay windows raised over the menu bar (level 26), NSPasteboard, osascript notifications, menu-bar agent with global hotkey (default cmd+shift+2) that spawns `snapmark --shot` per capture.

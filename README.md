@@ -57,16 +57,32 @@ step = "Shift+S"
 - Rendering: tiny-skia + cosmic-text; the same renderer draws the on-screen view and the export.
 - Clipboard: `wl-copy` (copies the file path first, then the image, so the path sits one entry back in clipboard history).
 
-## Build and install (Linux)
+## Install (Linux)
 
-Requires Rust, `wl-clipboard`, and a compositor offering `ext-image-copy-capture-v1` and `wlr-layer-shell` (cosmic-comp does).
+On Pop!_OS 24.04, Ubuntu 24.04 or another amd64 Debian-based system:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/master/linux/install.sh | bash
+```
+
+This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
+(asking for your password): `/usr/bin/snapmark`, an app-menu entry with an icon, and the
+`wl-clipboard` and `libnotify-bin` packages it needs. Run the same line again to update;
+`sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a release (or
+from the latest *Linux package* run in GitHub Actions) and run `sudo apt install ./snapmark-linux-amd64.deb`.
+
+Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. Needs a
+compositor offering `ext-image-copy-capture-v1` and `wlr-layer-shell` (cosmic-comp does).
+
+### Build from source
+
+Requires Rust and the development headers listed in `.github/workflows/linux.yml`.
 
 ```sh
 cargo build --release
 install -m755 target/release/snapmark ~/.local/bin/
+cargo install cargo-deb && cargo deb   # or build the .deb: target/debian/snapmark_*.deb
 ```
-
-Bind `~/.local/bin/snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts.
 
 ## macOS
 

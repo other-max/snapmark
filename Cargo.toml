@@ -1,9 +1,10 @@
 [package]
 name = "snapmark"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Region screenshots with in-place annotation (COSMIC desktop and macOS)"
 license = "MIT"
+repository = "https://github.com/other-max/snapmark"
 
 [dependencies]
 chrono = "0.4.46"
@@ -46,3 +47,21 @@ features = ["tokio", "winit", "wgpu"]
 
 [profile.release]
 debug = false
+
+# Linux package: `cargo deb` (built by .github/workflows/linux.yml).
+[package.metadata.deb]
+maintainer = "Max <223002376+other-max@users.noreply.github.com>"
+section = "graphics"
+priority = "optional"
+depends = "$auto, wl-clipboard, libnotify-bin"
+extended-description = """\
+Press a shortcut: every monitor freezes and dims. Drag a region, annotate it in \
+place (arrows, boxes, step markers, text, emoji) and press Enter. The result is saved \
+as a PNG with a soft drop shadow and copied to the clipboard. Needs a Wayland \
+compositor with ext-image-copy-capture-v1 and wlr-layer-shell, such as COSMIC."""
+assets = [
+    ["target/release/snapmark", "usr/bin/", "755"],
+    ["linux/snapmark.desktop", "usr/share/applications/", "644"],
+    ["linux/snapmark.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["README.md", "usr/share/doc/snapmark/", "644"],
+]
