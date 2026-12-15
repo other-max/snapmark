@@ -67,4 +67,6 @@ pixels-per-unit scale, and the region is rendered at the highest scale it touche
 
 Bump `version` in `Cargo.toml`, add a section to `CHANGELOG.md`, then push a tag such as
 `v0.3.0`. The *Release* workflow builds every platform and publishes the `.deb`, the
-macOS app and the experimental Windows `.exe`.
+macOS app and the experimental Windows `.exe`. A tag with a suffix, such as `v0.3.0-rc.1`, publishes a
+prerelease for testers instead: it never becomes the "latest" release that the Linux
+install script downloads.

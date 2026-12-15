@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0-rc.1 (2026-12-15, release candidate)
 
 - Windows 10/11 (**experimental**, not yet tested on real Windows): a tray app with a global
   shortcut (default Ctrl+Shift+2) and the same editor. Built by CI as an unsigned

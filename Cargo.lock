@@ -5475,7 +5475,7 @@ dependencies = [
 
 [[package]]
 name = "snapmark"
-version = "0.2.1"
+version = "0.3.0-rc.1"
 dependencies = [
  "block2 0.6.2",
  "chrono",

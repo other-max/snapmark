@@ -1,6 +1,7 @@
 name: Release
 
 # Push a tag like v0.3.0: every platform builds, and each adds its file to the release.
+# A tag like v0.3.0-rc.1 makes a prerelease for testers instead.
 on:
   push:
     tags: ["v*"]
@@ -38,11 +39,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # A tag with a suffix, like v0.3.0-rc.1, is a prerelease: never "latest", so
+          # linux/install.sh and update checks keep using the last real release.
+          PRE: ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
         run: |
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
@@ -63,11 +67,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # A tag with a suffix, like v0.3.0-rc.1, is a prerelease: never "latest", so
+          # linux/install.sh and update checks keep using the last real release.
+          PRE: ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
         run: |
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
@@ -88,11 +95,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          # A tag with a suffix, like v0.3.0-rc.1, is a prerelease: never "latest", so
+          # linux/install.sh and update checks keep using the last real release.
+          PRE: ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
         run: |
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
