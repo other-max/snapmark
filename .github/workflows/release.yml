@@ -36,9 +36,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # A prerelease tag (v1.2.3-rc.1) must never become "latest": both updaters read
+          # releases/latest.
+          PRE=; case "$TAG" in *-*) PRE=--prerelease ;; esac
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
                 --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
@@ -61,9 +64,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # A prerelease tag (v1.2.3-rc.1) must never become "latest": both updaters read
+          # releases/latest.
+          PRE=; case "$TAG" in *-*) PRE=--prerelease ;; esac
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
                 --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
