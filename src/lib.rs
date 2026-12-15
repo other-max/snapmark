@@ -7,6 +7,7 @@
 //! - `model`: annotations and their geometry; `render`: draws them (screen and export).
 //! - `export`: drop shadow, PNG and file saving.
 //! - `config`, `keys`, `tools`: settings, keyboard shortcuts and the tool list.
+//! - `settings`: the Settings window, which edits the config file.
 
 pub mod config;
 mod editor;
@@ -16,6 +17,7 @@ pub mod keys;
 pub mod model;
 pub mod platform;
 pub mod render;
+pub mod settings;
 pub mod tools;
 
 use config::Config;

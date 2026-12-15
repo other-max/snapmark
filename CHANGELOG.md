@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A Settings window for the save folder, left-handed keys, the macOS capture shortcut and the
+  drop shadow (softness, drop and darkness, with a live preview). macOS: *Settings…* in the
+  menu bar replaces *Open config file*, and a new shortcut applies when the window closes.
+  Linux: *Snapmark Settings* in the app menu, or `snapmark --settings`. Changes are written
+  to config.toml as you make them, keeping its comments and other settings.
+
 ## 0.2.1 (2026-12-15)
 
 - macOS: the capture overlay works. It opened as an ordinary black window with a title bar

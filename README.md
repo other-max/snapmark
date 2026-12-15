@@ -52,7 +52,7 @@ layout's letters, as in other apps.
 | T | Text | Shift+Z or Ctrl+S | Copy and save |
 | E | Emoji | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 
-**Left-handed?** Set `left_handed = true` in the config and the letter keys mirror onto the
+**Left-handed?** Turn on *Left-handed* in Settings (or `left_handed = true` in the config) and the letter keys mirror onto the
 right half (A↔;, S↔L, D↔K, F↔J, Q↔P, V↔M, and so on), with Ctrl+/ undo, Ctrl+, copy and
 Ctrl+L save added. Enter, Delete, Backspace, `[`/`]`, Esc and the usual Ctrl keys work in both modes.
 
@@ -87,7 +87,8 @@ update; `sudo apt remove snapmark` uninstalls. You can also download the `.deb` 
 [release](https://github.com/other-max/snapmark/releases) and run
 `sudo apt install ./snapmark-linux-amd64.deb`.
 
-Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. If your
+Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. The app
+menu also gets *Snapmark Settings*. If your
 compositor lacks the clipboard's data-control protocol, Snapmark falls back to `wl-copy`
 when `wl-clipboard` is installed.
 
@@ -100,14 +101,19 @@ Download `Snapmark-macos.dmg` from the latest
 onto the Applications shortcut beside it (or into `~/Applications` without admin rights). No Homebrew or Xcode needed.
 See [macos/README.md](macos/README.md) for first-run steps, permissions and signing.
 
-On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
-`hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
+On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it in
+*Settings…* in its menu). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
 ## Configuration
 
-Settings live in `~/.config/snapmark/config.toml`; every one is optional.
-[config.example.toml](config.example.toml) lists them all with their defaults: where
-screenshots are saved, left-handed keys, the macOS shortcut, your own keys, and the shadow.
+The Settings window changes the everyday settings: where screenshots are saved, left-handed
+keys, the macOS shortcut, and the drop shadow, with a live preview. Open it from the macOS
+menu bar (*Settings…*), the Linux app menu (*Snapmark Settings*), or with
+`snapmark --settings`. Changes are saved as you make them.
+
+They live in `~/.config/snapmark/config.toml`, and every one is optional. The window edits
+the file in place, keeping your comments. [config.example.toml](config.example.toml) lists
+every setting with its default, including the ones only the file has, such as your own keys.
 `SNAPMARK_DIR` overrides the save folder. A setting Snapmark doesn't know is reported in a
 notification, so typos don't fail silently.
 

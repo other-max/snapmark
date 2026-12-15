@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Config {
     pub save_dir: Option<String>,
@@ -22,8 +22,7 @@ pub struct Config {
     pub shadow: ShadowCfg,
 }
 
-/// Written by the macOS menu's "Open config file" when there is none yet.
-#[cfg(target_os = "macos")]
+/// Written by "Edit config file" in the Settings window when there is no config yet.
 pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Every key the config file may hold, per table ("" = top level).
@@ -32,7 +31,7 @@ const KNOWN: [(&str, &[&str]); 2] = [
     ("shadow", &["enabled", "radius", "offset_y", "opacity"]),
 ];
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(default)]
 pub struct ShadowCfg {
     pub enabled: bool,
@@ -100,7 +99,7 @@ impl Config {
         }
     }
 
-    fn parse(s: &str) -> (Config, Vec<String>) {
+    pub(crate) fn parse(s: &str) -> (Config, Vec<String>) {
         let table: toml::Table = match toml::from_str(s) {
             Ok(t) => t,
             Err(e) => return (Config::default(), vec![format!("{}: {e}", path().display())]),
@@ -133,6 +132,55 @@ impl Config {
             Some(d) => PathBuf::from(d),
             None => home().join("Pictures/Screenshots"),
         }
+    }
+}
+
+/// Changes the config file in place: reads it (an empty document if there is none yet),
+/// lets `f` change it, and writes it back. Comments, layout and settings `f` doesn't
+/// touch are kept. Fails without writing when the file isn't valid TOML.
+pub fn edit(f: impl FnOnce(&mut toml_edit::DocumentMut)) -> Result<(), String> {
+    let path = path();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("can't read {}: {e}", path.display())),
+    };
+    let mut doc: toml_edit::DocumentMut =
+        text.parse().map_err(|e| format!("{} has an error, so it was left as it is: {e}", path.display()))?;
+    f(&mut doc);
+    write_file(&path, &doc.to_string()).map_err(|e| format!("can't save {}: {e}", path.display()))
+}
+
+/// Writes through a temporary file and a rename, so a crash never leaves half a file.
+/// A symlinked config (dotfiles) stays a symlink: its target is what gets replaced.
+fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &path)
+}
+
+/// Opens the config file in the default text editor, creating it from the commented
+/// example first if there is none.
+pub fn open_in_editor() {
+    let path = path();
+    if !path.exists() {
+        if let Err(e) = write_file(&path, TEMPLATE) {
+            crate::platform::report_error("Could not create the config file", &e);
+            return;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    let opened = std::process::Command::new("xdg-open").arg(&path).spawn();
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
+    #[cfg(windows)]
+    let opened = std::process::Command::new("notepad.exe").arg(&path).spawn();
+    if let Err(e) = opened {
+        crate::platform::report_error("Could not open the config file", &format!("{}: {e}", path.display()));
     }
 }
 

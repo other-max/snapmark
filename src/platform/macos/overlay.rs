@@ -42,3 +42,11 @@ pub fn cover(handle: RawWindowHandle, x: f32, y: f32, w: f32, h: f32, key: bool)
         window.orderFrontRegardless();
     }
 }
+
+/// Brings this process's windows to the front, as the Settings window opens: a process
+/// started from the menu bar isn't the active app.
+pub fn bring_to_front() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+}
