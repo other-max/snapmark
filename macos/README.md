@@ -23,10 +23,13 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
    menu-bar icon and open it again (macOS only applies the permission after a restart).
 5. Press **⌘⇧2**.
 
-Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow; on a
-MacBook with a full menu bar, macOS can hide it behind the camera notch. Opening Snapmark
-again while it runs (Finder, Spotlight, Launchpad) shows a note with a **Quit Snapmark**
-button (the same note appears on first launch), so you can always stop it, for example to move it to the Trash.
+Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow. It starts
+at the right end of the menu bar, next to the system icons, where the camera notch on a
+MacBook is much less likely to hide it; hold ⌘ and drag it to move it. If you can't see
+it, check *System Settings → Menu Bar* (macOS 26 and later) that Snapmark is allowed in
+the menu bar. Opening Snapmark again while it runs (Finder, Spotlight, Launchpad) shows a
+note with a **Quit Snapmark** button (the same note appears on first launch), so you can
+always stop it, for example to move it to the Trash.
 
 To start it at login: System Settings → General → Login Items → add Snapmark.
 
@@ -92,6 +95,19 @@ build script would need `rcodesign notary-submit` added.
 Install Rust with [rustup](https://rustup.rs) and the Xcode Command Line Tools
 (`xcode-select --install`), then run `macos/bundle.sh`. A locally built app isn't
 quarantined, so Gatekeeper doesn't ask.
+
+The app icon for macOS 26 and later is compiled from `macos/Snapmark.icon` by Xcode 26's
+`actool`, so that step needs the full Xcode 26 or later (set `ICON_XCODE=/Applications/Xcode.app`
+if it isn't your selected Xcode). Without it the build still works, and the app uses
+`macos/Snapmark.icns`, which macOS 26 and later show shrunk onto a gray tile.
+
+### Changing the icon
+
+The artwork is drawn three times, on the same 1024 px grid: `linux/snapmark.svg` (the
+source), the layers in `macos/Snapmark.icon/Assets/` (the same shapes full-bleed, without
+shadows, background as its own layer; open the folder in Icon Composer to preview it), and
+`macos/Snapmark.icns`. Render the SVG at 16 to 1024 px into a `Snapmark.iconset` folder and
+run `iconutil -c icns Snapmark.iconset` to rebuild the .icns.
 
 ## Corporate Macs
 

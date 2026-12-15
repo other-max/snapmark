@@ -4,6 +4,12 @@
 
 - macOS: the disk image opens to a styled window, with the app, an arrow and the
   Applications shortcut laid out to drag across.
+- macOS: the menu-bar icon starts at the right end of the menu bar, next to the system
+  icons. macOS put it at the left end, which on a MacBook with a full menu bar is behind
+  the camera notch. Anyone who had moved it finds it there once; ⌘-drag it to move it.
+- New, more colorful app icon (orange to violet). On macOS 26 and later it ships in the
+  new icon format, so macOS shows it in full color instead of shrinking it onto a gray
+  tile.
 
 ## 0.2.1 (2026-12-15)
 
