@@ -30,6 +30,9 @@ wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["staging", "client"] }
 wl-clipboard-rs = "0.9"
 notify-rust = "4"
+# Update checks (src/updates.rs): GitHub's release API and the .deb download.
+ureq = { version = "3", features = ["json", "platform-verifier"] }
+serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
@@ -69,7 +72,7 @@ maintainer = "Max <223002376+other-max@users.noreply.github.com>"
 section = "graphics"
 priority = "optional"
 depends = "$auto"
-suggests = "wl-clipboard"
+suggests = "wl-clipboard, pkexec"
 extended-description = """\
 Press a shortcut: every monitor freezes and dims. Drag a region, annotate it in \
 place (arrows, boxes, step markers, text, emoji) and press Enter. The result is saved \

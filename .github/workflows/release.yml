@@ -70,3 +70,10 @@ jobs:
           ls -l dist
           ensure_release
           gh release upload "$TAG" dist/Snapmark-macos.dmg --repo "$GITHUB_REPOSITORY" --clobber
+          # The feed last, so it never points at a disk image that isn't there yet.
+          # Installed copies read it from releases/latest/download/appcast.xml.
+          if [ -f dist/appcast.xml ]; then
+            gh release upload "$TAG" dist/appcast.xml --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            echo "::warning::no appcast.xml: Mac copies won't be offered this release"
+          fi

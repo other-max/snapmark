@@ -28,6 +28,24 @@ MacBook with a full menu bar, macOS can hide it behind the camera notch. Opening
 again while it runs (Finder, Spotlight, Launchpad) shows a note with a **Quit Snapmark**
 button (the same note appears on first launch), so you can always stop it, for example to move it to the Trash.
 
+## Updates
+
+Snapmark checks for a new version once a day using [Sparkle](https://sparkle-project.org),
+the updater most Mac apps outside the App Store use. When there is one, a notification
+says so and the menu item becomes *Install Update…*: choose it to see what changed and
+install. Snapmark then quits, replaces itself and starts again. *Check for Updates…* in the
+menu checks right away. To turn the daily check off, run
+`defaults write dev.snapmark.Snapmark SUEnableAutomaticChecks -bool false`.
+
+Each download is checked against the signature key built into the app before it is
+installed, and an app installed by Sparkle isn't quarantined, so there's no *Open
+Anyway* step after an update.
+
+To update by hand instead, quit Snapmark from its menu first: macOS can't replace an app
+that is running ("The operation can't be completed because the item is in use").
+
+Versions before 0.3.0 don't have the updater: install 0.3.0 by hand once.
+
 To start it at login: System Settings → General → Login Items → add Snapmark.
 
 macOS asks you to re-confirm Screen Recording for screen-capture apps about once a month.
@@ -83,6 +101,13 @@ openssl pkcs12 -export -inkey key.pem -in cert.pem -out cert.p12 -certpbe PBE-SH
 
 Keep the key private: anyone holding it could sign an app that macOS would treat as
 Snapmark, with its Screen Recording permission.
+
+Releases also need a third secret, `SPARKLE_ED_PRIVATE_KEY`, for updates: the private
+half of the key in `SUPublicEDKey` in [Info.plist](Info.plist), which signs the update feed
+(`appcast.xml`) each release publishes. Without it a release still builds but installed
+copies aren't offered it. Sparkle's `bin/generate_keys` (in its release download) makes a
+key pair; `generate_keys -x file` exports the private key in this format. If you fork
+Snapmark, make your own key pair and change `SUPublicEDKey` and `SUFeedURL`.
 
 A paid Apple Developer ID (notarized builds) would remove the *Open Anyway* step too; the
 build script would need `rcodesign notary-submit` added.

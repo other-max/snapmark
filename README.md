@@ -82,8 +82,11 @@ curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/main/linux/insta
 
 This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
 (asking for your password): `/usr/bin/snapmark` and an app-menu entry with an icon. Nothing
-else is needed: the clipboard and notifications are built in. Run the same line again to
-update; `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
+else is needed: the clipboard and notifications are built in. Snapmark looks for a new release
+once a day (after a capture) and offers to install it from a notification; right-click
+Snapmark in the app menu → *Check for Updates* to look now (or set
+`check_for_updates = false` to turn the daily check off). Running the same line again also
+updates. `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
 [release](https://github.com/other-max/snapmark/releases) and run
 `sudo apt install ./snapmark-linux-amd64.deb`.
 
@@ -99,6 +102,11 @@ Download `Snapmark-macos.dmg` from the latest
 [release](https://github.com/other-max/snapmark/releases), open it, and drag `Snapmark.app`
 onto the Applications shortcut beside it (or into `~/Applications` without admin rights). No Homebrew or Xcode needed.
 See [macos/README.md](macos/README.md) for first-run steps, permissions and signing.
+
+Snapmark updates itself on macOS with [Sparkle](https://sparkle-project.org): it checks
+once a day, and *Check for Updates…* in its menu checks now. Updating by hand from a new
+disk image? Quit Snapmark from its menu first, because macOS won't replace an app that's
+running.
 
 On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
 `hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).

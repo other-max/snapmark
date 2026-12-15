@@ -9,6 +9,9 @@ Usage:
   snapmark            Linux: capture a region and annotate it.
                       macOS: start the menu-bar app that owns the capture shortcut.
   snapmark --shot     Capture a region and annotate it (both platforms).
+  snapmark --check-updates
+                      Linux: look for a newer release and offer to install it.
+                      (macOS: Check for Updates… in the menu-bar menu.)
   snapmark --help     Show this help.
   snapmark --version  Show the version.
 
@@ -26,6 +29,8 @@ fn main() {
         #[cfg(target_os = "linux")]
         Some("--serve-clipboard") => snapmark::platform::serve_clipboard(args.get(1).map_or("image/png", |s| s)),
         Some("--shot") => snapmark::shot(&load_config()),
+        #[cfg(target_os = "linux")]
+        Some("--check-updates") => snapmark::updates::check(args.get(1).is_some_and(|a| a == "--quiet")),
         #[cfg(target_os = "linux")]
         None => snapmark::shot(&load_config()),
         #[cfg(target_os = "macos")]
