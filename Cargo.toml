@@ -19,6 +19,8 @@ cosmic-text = "0.19"
 unicode-segmentation = "1.12"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+# The version toml 0.8 uses. Edits config.toml in place, keeping its comments.
+toml_edit = "0.22"
 log = "0.4.35"
 env_logger = "0.11.13"
 
@@ -55,6 +57,7 @@ objc2-screen-capture-kit = "0.3"
 global-hotkey = "0.11"
 tray-icon = "0.28"
 raw-window-handle = "0.6"
+dispatch2 = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
@@ -83,6 +86,7 @@ compositor with ext-image-copy-capture-v1 and wlr-layer-shell, such as COSMIC.""
 assets = [
     ["target/release/snapmark", "usr/bin/", "755"],
     ["linux/snapmark.desktop", "usr/share/applications/", "644"],
+    ["linux/snapmark-settings.desktop", "usr/share/applications/", "644"],
     ["linux/snapmark.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["README.md", "usr/share/doc/snapmark/", "644"],
     ["config.example.toml", "usr/share/doc/snapmark/", "644"],

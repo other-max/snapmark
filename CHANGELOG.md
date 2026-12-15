@@ -17,6 +17,11 @@
   `snapmark --check-updates`), and a daily check after a capture that offers to install
   the new `.deb` (`check_for_updates = false` turns it off).
 - macOS: the app's build number (`CFBundleVersion`) is now its version.
+- A Settings window for the save folder, left-handed keys, the macOS capture shortcut and the
+  drop shadow (softness, drop and darkness, with a live preview). macOS: *Settings…* in the
+  menu bar replaces *Open config file*, and a new shortcut applies when the window closes.
+  Linux: *Snapmark Settings* in the app menu, or `snapmark --settings`. Changes are written
+  to config.toml as you make them, keeping its comments and other settings.
 
 ## 0.2.1 (2026-12-15)
 

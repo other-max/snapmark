@@ -8,6 +8,7 @@
 //! - `export`: drop shadow, PNG and file saving.
 //! - `config`, `keys`, `tools`: settings, keyboard shortcuts and the tool list.
 //! - `updates`: the Linux update check (macOS uses Sparkle, in `platform::macos`).
+//! - `settings`: the Settings window, which edits the config file.
 
 pub mod config;
 mod editor;
@@ -17,6 +18,7 @@ pub mod keys;
 pub mod model;
 pub mod platform;
 pub mod render;
+pub mod settings;
 pub mod tools;
 #[cfg(target_os = "linux")]
 pub mod updates;

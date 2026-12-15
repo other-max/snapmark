@@ -57,9 +57,13 @@ That prompt is from the system and is expected.
 
 ## Configuration
 
-Menu-bar icon → *Open config file* creates `~/.config/snapmark/config.toml` from
-[config.example.toml](../config.example.toml), with every setting commented out. Quit and
-reopen Snapmark after editing it. The macOS-only setting is the capture shortcut:
+Menu-bar icon → *Settings…* opens the Settings window: save folder, left-handed keys,
+the capture shortcut and the drop shadow (with a preview). Changes are saved to
+`~/.config/snapmark/config.toml` as you make them (a shortcut once you press Enter), and a
+new shortcut takes effect when the window closes. Its *Edit config file* button opens that
+file for the rest, such as your own keys. A shortcut edited in the file by hand takes
+effect when you next close Settings, or quit and reopen Snapmark. The
+macOS-only setting is the capture shortcut:
 
 ```toml
 hotkey = "cmd+shift+2"   # e.g. "ctrl+shift+s", "cmd+alt+a"
