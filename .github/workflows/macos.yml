@@ -82,7 +82,9 @@ jobs:
 
       # A step of its own, so the build above never sees the key.
       - name: Update feed (appcast.xml)
-        if: github.ref_type == 'tag'
+        # Releases only: a prerelease tag (v1.2.3-rc.1) builds without a feed, so installed
+        # copies are never offered it.
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
         env:
           # Signs the feed. Without it the release still builds, but installed copies
           # aren't offered it. See macos/README.md.
