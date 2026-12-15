@@ -253,8 +253,12 @@ impl View<'_> {
         self.ed.screens[self.si].pos.unwrap_or((0.0, 0.0))
     }
     fn to_global(&self, bounds: Rectangle, pt: Point) -> P {
+        let (lx, ly) = (pt.x - bounds.x, pt.y - bounds.y);
+        if let Some(q) = self.ed.pixel_to_global(self.si, lx, ly) {
+            return q;
+        }
         let (ox, oy) = self.origin();
-        p(pt.x - bounds.x + ox, pt.y - bounds.y + oy)
+        p(lx + ox, ly + oy)
     }
 }
 

@@ -47,6 +47,7 @@ use crate::export;
 use crate::keys::{Keymap, PhysicalFix};
 use crate::model::{self, Obj, P, PALETTE, Rgb, p};
 use crate::platform::OutputImage;
+use crate::platform::layout::{PhysicalMonitor, pixel_to_logical};
 use crate::render::{self, Renderer};
 use crate::tools::{EMOJI_PX, STEP_R, STROKE, TEXT_PX, TOOLS, Tool, size_index};
 
@@ -218,6 +219,12 @@ impl Screen {
     /// Size in logical units.
     fn size(&self) -> (f32, f32) {
         (self.image.width as f32 / self.scale, self.image.height as f32 / self.scale)
+    }
+
+    /// Its place in physical desktop pixels, where the capture gave one (Windows).
+    fn physical(&self) -> Option<PhysicalMonitor> {
+        let (x, y) = self.image.pixel_pos?;
+        Some(PhysicalMonitor { x, y, w: self.image.width as i32, h: self.image.height as i32, scale: self.scale })
     }
 
     fn placed(&self) -> Option<Placed<'_>> {
@@ -469,6 +476,20 @@ impl Editor {
         }
     }
 
+    /// Windows: a point local to screen `si`'s window, in global units, mapped through
+    /// physical pixels (see `platform::layout`). None where monitors have no pixel
+    /// positions (Linux and macOS, whose desktops are already in one logical space).
+    fn pixel_to_global(&self, si: usize, lx: f32, ly: f32) -> Option<P> {
+        let src = self.screens[si].physical()?;
+        let mons: Option<Vec<_>> = self.screens.iter().map(Screen::physical).collect();
+        let pos: Option<Vec<_>> = self.screens.iter().map(|s| s.pos).collect();
+        let (mons, pos) = (mons?, pos?);
+        let (px, py) = (src.x as f32 + lx * src.scale, src.y as f32 + ly * src.scale);
+        // Off every monitor (a drag past the desktop's edge): extend the source window.
+        let (x, y) = pixel_to_logical(&mons, &pos, px, py).unwrap_or((pos[si].0 + lx, pos[si].1 + ly));
+        Some(p(x, y))
+    }
+
     fn finish(&mut self, save: bool) {
         if self.finished {
             return;
@@ -552,13 +573,16 @@ impl Editor {
             let key = i == 0;
             #[cfg(target_os = "windows")]
             let ((px, py), (pw, ph)) = (s.image.pixel_pos.unwrap_or_default(), (s.image.width, s.image.height));
-            tasks.push(open.discard());
+            // Only once the window exists: a handle request for a window still being
+            // created is silently dropped.
             tasks.push(
-                window::run_with_handle(id, move |handle| {
-                    #[cfg(target_os = "macos")]
-                    crate::platform::macos::overlay::cover(handle.as_raw(), x, y, w, h, key);
-                    #[cfg(target_os = "windows")]
-                    crate::platform::windows::overlay::cover(handle.as_raw(), px, py, pw, ph, key);
+                open.then(move |_| {
+                    window::run_with_handle(id, move |handle| {
+                        #[cfg(target_os = "macos")]
+                        crate::platform::macos::overlay::cover(handle.as_raw(), x, y, w, h, key);
+                        #[cfg(target_os = "windows")]
+                        crate::platform::windows::overlay::cover(handle.as_raw(), px, py, pw, ph, key);
+                    })
                 })
                 .discard(),
             );

@@ -24,6 +24,7 @@ certificate when `SIGN_P12` is set).
 **Windows** (experimental): install Rust with the MSVC toolchain (rustup's default, which
 asks for the Visual Studio Build Tools), then `cargo build --release`. The result is
 `target\release\snapmark.exe`; `build.rs` embeds the icon from `windows/snapmark.ico`.
+Build on Windows: a cross-build from Linux has no icon, and its tray app won't start.
 
 ## Check your change
 

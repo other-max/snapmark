@@ -61,6 +61,9 @@ tray icon still works.
 - Paste into Paint (white margin) and into a browser, Word or a chat app (transparent
   shadow).
 - Emoji and text in the editor.
+- Start a capture both ways, with the shortcut and with a click on the tray icon: the
+  editor should take the keyboard straight away each time (keys like V and A switch
+  tools).
 
 ## Known limits
 

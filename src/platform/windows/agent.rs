@@ -158,7 +158,9 @@ pub fn run(config: &Config) {
             open_config();
         } else if ev.id == folder_id {
             let _ = std::fs::create_dir_all(&save_dir);
-            let _ = Command::new("explorer.exe").arg(&save_dir).spawn();
+            // Explorer only understands backslashes ("D:/Shots" opens Documents).
+            let dir = save_dir.to_string_lossy().replace('/', "\\");
+            let _ = Command::new("explorer.exe").arg(dir).spawn();
         } else if ev.id == quit_id {
             unsafe { PostQuitMessage(0) };
         }
@@ -221,7 +223,7 @@ fn pretty(spec: &str) -> String {
                 "ctrl" | "control" | "cmdorctrl" | "commandorcontrol" => "Ctrl".to_string(),
                 "shift" => "Shift".into(),
                 "alt" | "option" => "Alt".into(),
-                "super" | "win" | "meta" | "cmd" | "command" => "Win".into(),
+                "super" | "meta" | "cmd" | "command" => "Win".into(),
                 other => other.trim_start_matches("key").trim_start_matches("digit").to_ascii_uppercase(),
             }
         })

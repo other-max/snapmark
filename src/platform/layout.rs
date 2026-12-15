@@ -7,7 +7,12 @@
 //! different scales (a 200% monitor at pixel x = 1920 would start at unit 960, inside a
 //! 100% neighbour that is 1920 units wide). So, as Wayland compositors do, monitors are
 //! laid out from the primary outwards, and each one is placed against the edge it
-//! shares with a monitor already placed.
+//! shares with a monitor already placed. Where mixed scales would still make two
+//! monitors overlap, the later one moves clear, leaving a gap instead.
+//!
+//! The pointer has the same problem: while dragging, Windows keeps sending its position
+//! to the window where the drag started, even over another monitor, so the editor maps
+//! it through pixels with `pixel_to_logical`.
 
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
@@ -83,10 +88,45 @@ pub fn logical_layout(mons: &[PhysicalMonitor]) -> Vec<(f32, f32)> {
             break;
         }
         for (b, at) in next {
-            pos[b] = Some(at);
+            pos[b] = Some(clear_of(mons, &pos, b, at));
         }
     }
     mons.iter().zip(pos).map(|(m, p)| p.unwrap_or((m.x as f32 / m.scale, m.y as f32 / m.scale))).collect()
+}
+
+/// `at` for monitor `b`, moved off any monitor already placed. Mixed scales can make a
+/// monitor that touches one neighbour overlap another it doesn't touch in pixels; it then
+/// moves away from that one along the axis that needs the shorter move (leaving a small
+/// gap rather than two monitors claiming the same desktop area).
+fn clear_of(mons: &[PhysicalMonitor], pos: &[Option<(f32, f32)>], b: usize, mut at: (f32, f32)) -> (f32, f32) {
+    let (bw, bh) = mons[b].logical_size();
+    // Each move clears one monitor; a few rounds settle any real layout.
+    for _ in 0..mons.len() {
+        let hit = (0..mons.len()).find_map(|a| {
+            let (ax, ay) = pos[a]?;
+            let (aw, ah) = mons[a].logical_size();
+            let dx = (at.0 + bw).min(ax + aw) - at.0.max(ax);
+            let dy = (at.1 + bh).min(ay + ah) - at.1.max(ay);
+            (dx > 0.01 && dy > 0.01).then_some((ax + aw / 2.0, ay + ah / 2.0, dx, dy))
+        });
+        let Some((acx, acy, dx, dy)) = hit else { break };
+        let away = |c: f32, ac: f32, d: f32| if c < ac { -d } else { d };
+        if dx < dy {
+            at.0 += away(at.0 + bw / 2.0, acx, dx);
+        } else {
+            at.1 += away(at.1 + bh / 2.0, acy, dy);
+        }
+    }
+    at
+}
+
+/// A point in physical desktop pixels, in logical units: through the monitor that
+/// contains it, or None if it is on none.
+pub fn pixel_to_logical(mons: &[PhysicalMonitor], pos: &[(f32, f32)], x: f32, y: f32) -> Option<(f32, f32)> {
+    mons.iter().zip(pos).find_map(|(m, &(lx, ly))| {
+        let inside = x >= m.x as f32 && y >= m.y as f32 && x < (m.x + m.w) as f32 && y < (m.y + m.h) as f32;
+        inside.then(|| (lx + (x - m.x as f32) / m.scale, ly + (y - m.y as f32) / m.scale))
+    })
 }
 
 #[cfg(test)]
@@ -143,6 +183,26 @@ mod tests {
     fn a_detached_monitor_keeps_pixels_over_scale() {
         let l = logical_layout(&[mon(0, 0, 1920, 1080, 1.0), mon(5000, 0, 1920, 1080, 2.0)]);
         assert_eq!(l[1], (2500.0, 0.0));
+    }
+
+    #[test]
+    fn mixed_scales_never_overlap() {
+        // 200% primary, 100% to its left, 100% below it reaching under the left one.
+        let mons = [mon(0, 0, 3840, 2160, 2.0), mon(-2560, 0, 2560, 1440, 1.0), mon(-200, 2160, 1920, 1080, 1.0)];
+        let l = logical_layout(&mons);
+        assert_eq!(l[1], (-2560.0, 0.0));
+        // Below the primary at x = -100 it would overlap the left monitor (which reaches
+        // down to y = 1440), so it moves the shorter way out: 100 units right.
+        assert_eq!(l[2], (0.0, 1080.0));
+    }
+
+    #[test]
+    fn pixels_map_through_the_monitor_under_them() {
+        let mons = [mon(0, 0, 1920, 1080, 1.0), mon(1920, 0, 3840, 2160, 2.0)];
+        let l = logical_layout(&mons);
+        assert_eq!(pixel_to_logical(&mons, &l, 3840.0, 100.0), Some((2880.0, 50.0)));
+        assert_eq!(pixel_to_logical(&mons, &l, 100.0, 100.0), Some((100.0, 100.0)));
+        assert_eq!(pixel_to_logical(&mons, &l, -5.0, 0.0), None);
     }
 
     #[test]

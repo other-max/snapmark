@@ -9,8 +9,8 @@ use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
-    ReleaseDC, SRCCOPY, SelectObject,
+    DeleteDC, DeleteObject, EnumDisplayMonitors, GdiFlush, GetDC, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -88,6 +88,8 @@ fn grab(screen: HDC, r: &RECT) -> Result<Vec<u8>, String> {
         let old = SelectObject(mem, dib);
         // CAPTUREBLT includes layered (translucent) windows.
         let ok = BitBlt(mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT) != 0;
+        // GDI may batch drawing; the bits must be complete before they are read.
+        GdiFlush();
         let len = w as usize * h as usize * 4;
         let rgba = ok.then(|| {
             // BGRX → RGBA. The fourth byte is undefined after BitBlt; screens are opaque.
