@@ -1,8 +1,9 @@
 # Snapmark settings: ~/.config/snapmark/config.toml
 # The Settings window (`snapmark --settings`, or Settings… in the macOS menu bar) changes
 # the everyday ones and keeps this file's comments. Every setting is optional; remove the
-# # to change one. Changes apply to the next capture; on macOS a changed hotkey applies
-# when the Settings window closes, or after quitting and reopening Snapmark.
+# # to change one. Changes apply to the next capture. On macOS a changed hotkey applies
+# when a Settings window opened from the menu bar closes, or else after quitting and
+# reopening Snapmark.
 
 # Where screenshots are saved. The SNAPMARK_DIR environment variable overrides it.
 # save_dir = "~/Pictures/Screenshots"

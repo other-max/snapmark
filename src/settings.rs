@@ -3,7 +3,7 @@
 //! in place: comments and settings the window doesn't show (such as `[keys]`) are kept.
 //!
 //! It runs in a process of its own, like a capture: the event loop can only start once
-//! per process, and the macOS and Windows tray apps must stay responsive meanwhile.
+//! per process, and the macOS menu-bar app must stay responsive meanwhile.
 
 use cosmic::app::{Settings, Task};
 use cosmic::iced::{Alignment, Length, Size};
@@ -14,17 +14,19 @@ use crate::config::{self, Config, ShadowCfg};
 use crate::export::Rgba;
 
 /// Slider ranges. The config accepts more (radius up to 200, offset ±200); a value
-/// outside the slider's range shows at its end and is kept until the slider is moved.
+/// outside the slider's range shows at its end and is kept until that slider is used.
 const RADIUS_MAX: u32 = 60;
 const OFFSET_MAX: i32 = 40;
 
 /// Opens the Settings window and returns once it is closed.
 pub fn run() {
     let settings = Settings::default()
-        .size(Size::new(560.0, 860.0))
+        .size(Size::new(560.0, 700.0))
         .size_limits(cosmic::iced::Limits::NONE.min_width(420.0).min_height(360.0))
-        // macOS and Windows: the system's own title bar, like any other window there.
-        .client_decorations(cfg!(target_os = "linux"));
+        // macOS: the system's own title bar, like any other window there.
+        .client_decorations(cfg!(target_os = "linux"))
+        // Closing saves a shortcut that was typed but not yet entered (Msg::Close).
+        .exit_on_close(false);
     if let Err(e) = cosmic::app::run::<Window>(settings, ()) {
         crate::platform::report_error("The Settings window failed", &e);
     }
@@ -36,12 +38,14 @@ pub enum Msg {
     LeftHanded(bool),
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Hotkey(String),
+    /// Enter in the shortcut field: save it.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    HotkeySubmit,
     ShadowOn(bool),
     Radius(u32),
     Offset(i32),
     Opacity(u32),
-    /// A slider was let go: save what it set.
-    Commit,
+    Close,
     EditFile,
     /// Reread the file (after editing it by hand).
     Reload,
@@ -54,7 +58,9 @@ struct Window {
     /// What the file holds, as far as this window knows: only settings that differ from
     /// it are written, so the file doesn't fill up with defaults.
     saved: Config,
-    /// The hotkey field as typed; it is saved only while it parses.
+    /// The text fields as typed. The folder is saved as it is typed; the shortcut on
+    /// Enter or when the window closes, so a half-typed one is never registered.
+    dir_text: String,
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     hotkey_text: String,
     /// Problems in the file as it was read; the last save's error.
@@ -67,6 +73,7 @@ impl Window {
     fn load(&mut self) {
         let (c, warnings) = Config::load();
         self.hotkey_text = c.hotkey.clone().unwrap_or_default();
+        self.dir_text = c.save_dir.clone().unwrap_or_default();
         self.shown = c.clone();
         self.saved = c;
         self.warnings = warnings;
@@ -80,11 +87,12 @@ impl Window {
         if new == old {
             return;
         }
-        let result = config::edit(|doc| write_changes(doc, new, old));
-        match result {
+        match config::edit(|doc| write_changes(doc, new, old)) {
             Ok(()) => {
                 self.saved = self.shown.clone();
                 self.error = None;
+                // A save can fix what a warning was about.
+                self.warnings = Config::load().1;
             }
             Err(e) => self.error = Some(e),
         }
@@ -92,6 +100,16 @@ impl Window {
 
     fn shadow_changed(&mut self) {
         self.preview = preview(&self.shown.shadow);
+        self.save();
+    }
+
+    /// Saves the shortcut field if what it holds is a valid shortcut.
+    fn save_hotkey(&mut self) {
+        #[cfg(not(target_os = "linux"))]
+        if let Ok(spec) = parse_hotkey(&self.hotkey_text) {
+            self.shown.hotkey = spec;
+            self.save();
+        }
     }
 
     fn view_window(&self) -> Element<'_, Msg> {
@@ -107,10 +125,8 @@ impl Window {
         }
 
         // Screenshots
-        let default_dir = Config::default().save_dir().display().to_string();
-        let dir_input = widget::text_input(default_dir, c.save_dir.clone().unwrap_or_default())
-            .on_input(Msg::SaveDir)
-            .width(Length::Fill);
+        let default_dir = config::default_save_dir().display().to_string();
+        let dir_input = widget::text_input(default_dir, &self.dir_text).on_input(Msg::SaveDir).width(Length::Fill);
         let mut dir_help = String::from("Where screenshots are saved. Leave empty for the default.");
         if std::env::var_os("SNAPMARK_DIR").is_some() {
             dir_help.push_str(" Right now the SNAPMARK_DIR environment variable overrides it.");
@@ -165,21 +181,18 @@ impl Window {
                 .add(slider(
                     "Softness",
                     format!("{} px", s.radius),
-                    widget::slider(0..=RADIUS_MAX, s.radius.min(RADIUS_MAX), Msg::Radius)
-                        .on_release(Msg::Commit)
-                        .into(),
+                    widget::slider(0..=RADIUS_MAX, s.radius.min(RADIUS_MAX), Msg::Radius).into(),
                 ))
                 .add(slider(
                     "Drop",
                     format!("{} px", s.offset_y),
                     widget::slider(-OFFSET_MAX..=OFFSET_MAX, s.offset_y.clamp(-OFFSET_MAX, OFFSET_MAX), Msg::Offset)
-                        .on_release(Msg::Commit)
                         .into(),
                 ))
                 .add(slider(
                     "Darkness",
                     format!("{}%", percent(s.opacity)),
-                    widget::slider(0..=100, percent(s.opacity), Msg::Opacity).on_release(Msg::Commit).into(),
+                    widget::slider(0..=100, percent(s.opacity), Msg::Opacity).into(),
                 ));
         }
         page = page.push(shadow);
@@ -215,6 +228,7 @@ impl Window {
         use crate::platform::agent::DEFAULT_HOTKEY;
         let space = cosmic::theme::spacing();
         let help = match parse_hotkey(&self.hotkey_text) {
+            Ok(spec) if spec != self.saved.hotkey => "Press Enter to use it.".to_string(),
             Ok(_) => format!(
                 "Applies when this window closes. Leave empty for the default ({DEFAULT_HOTKEY}). \
                  Examples: cmd+shift+2, ctrl+alt+S, F13."
@@ -226,7 +240,11 @@ impl Window {
             .add(settings::item_row(vec![
                 widget::Column::new()
                     .spacing(space.space_xxs)
-                    .push(widget::text_input(DEFAULT_HOTKEY, &self.hotkey_text).on_input(Msg::Hotkey))
+                    .push(
+                        widget::text_input(DEFAULT_HOTKEY, &self.hotkey_text)
+                            .on_input(Msg::Hotkey)
+                            .on_submit(|_| Msg::HotkeySubmit),
+                    )
                     .push(widget::text::caption(help))
                     .into(),
             ]))
@@ -252,12 +270,19 @@ fn parse_hotkey(s: &str) -> Result<Option<String>, String> {
     if s.is_empty() {
         return Ok(None);
     }
-    s.parse::<global_hotkey::hotkey::HotKey>().map(|_| Some(s.to_string())).map_err(|e| e.to_string())
+    let key: global_hotkey::hotkey::HotKey =
+        s.parse().map_err(|e: global_hotkey::hotkey::HotKeyParseError| e.to_string())?;
+    // A bare letter would be taken from every app; F-keys are commonly used alone.
+    let function_key = format!("{:?}", key.key).strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
+    if key.mods.is_empty() && !function_key {
+        return Err("add a modifier, such as cmd+ or ctrl+".into());
+    }
+    Ok(Some(s.to_string()))
 }
 
 /// Changes `doc` (the config file) from `old` to `new`, setting by setting. A setting put
 /// back to its default is removed from the file rather than written out.
-fn write_changes(doc: &mut toml_edit::DocumentMut, new: &Config, old: &Config) {
+fn write_changes(doc: &mut toml_edit::DocumentMut, new: &Config, old: &Config) -> Result<(), String> {
     let (d, ds) = (Config::default(), ShadowCfg::default());
     let root = doc.as_table_mut();
     if new.save_dir != old.save_dir {
@@ -271,12 +296,14 @@ fn write_changes(doc: &mut toml_edit::DocumentMut, new: &Config, old: &Config) {
     }
     let (s, o) = (&new.shadow, &old.shadow);
     if s == o {
-        return;
+        return Ok(());
     }
     if !root.contains_key("shadow") {
         root.insert("shadow", toml_edit::table());
     }
-    let Some(t) = root.get_mut("shadow").and_then(|t| t.as_table_like_mut()) else { return };
+    let Some(t) = root.get_mut("shadow").and_then(|t| t.as_table_like_mut()) else {
+        return Err("\"shadow\" in the config file isn't a table, so the shadow settings weren't saved".into());
+    };
     if s.enabled != o.enabled {
         put(t, "enabled", (s.enabled != ds.enabled).then(|| toml_edit::value(s.enabled)));
     }
@@ -289,6 +316,7 @@ fn write_changes(doc: &mut toml_edit::DocumentMut, new: &Config, old: &Config) {
     if s.opacity != o.opacity {
         put(t, "opacity", (s.opacity != ds.opacity).then(|| toml_edit::value(two_decimals(s.opacity))));
     }
+    Ok(())
 }
 
 /// Sets `key`, or removes it for `None` (the default).
@@ -345,7 +373,8 @@ impl cosmic::Application for Window {
     type Executor = cosmic::executor::Default;
     type Flags = ();
     type Message = Msg;
-    const APP_ID: &'static str = "dev.snapmark.Snapmark";
+    /// Matches linux/snapmark-settings.desktop's StartupWMClass, so docks pair them.
+    const APP_ID: &'static str = "dev.snapmark.Settings";
 
     fn core(&self) -> &Core {
         &self.core
@@ -361,6 +390,7 @@ impl cosmic::Application for Window {
             core,
             shown: Config::default(),
             saved: Config::default(),
+            dir_text: String::new(),
             hotkey_text: String::new(),
             warnings: Vec::new(),
             error: None,
@@ -387,29 +417,28 @@ impl cosmic::Application for Window {
     fn update(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::SaveDir(s) => {
-                let s = s.trim().to_string();
-                self.shown.save_dir = (!s.is_empty()).then_some(s);
+                let dir = s.trim();
+                self.shown.save_dir = (!dir.is_empty()).then(|| dir.to_string());
+                self.dir_text = s;
                 self.save();
             }
             Msg::LeftHanded(on) => {
                 self.shown.left_handed = on;
                 self.save();
             }
-            #[cfg(not(target_os = "linux"))]
-            Msg::Hotkey(s) => {
-                if let Ok(spec) = parse_hotkey(&s) {
-                    self.shown.hotkey = spec;
-                    self.save();
-                }
-                self.hotkey_text = s;
+            Msg::Hotkey(s) => self.hotkey_text = s,
+            Msg::HotkeySubmit => self.save_hotkey(),
+            Msg::Close => {
+                self.save_hotkey();
+                return cosmic::iced::exit();
             }
-            #[cfg(target_os = "linux")]
-            Msg::Hotkey(_) => {}
             Msg::ShadowOn(on) => {
                 self.shown.shadow.enabled = on;
                 self.shadow_changed();
                 self.save();
             }
+            // Saved on every step: the sliders also move by arrow keys and scrolling,
+            // which have no "let go". The file is tiny.
             Msg::Radius(r) => {
                 self.shown.shadow.radius = r;
                 self.shadow_changed();
@@ -422,7 +451,6 @@ impl cosmic::Application for Window {
                 self.shown.shadow.opacity = p as f32 / 100.0;
                 self.shadow_changed();
             }
-            Msg::Commit => self.save(),
             Msg::EditFile => config::open_in_editor(),
             Msg::Reload => self.load(),
         }
@@ -431,6 +459,10 @@ impl cosmic::Application for Window {
 
     fn view(&self) -> Element<'_, Msg> {
         self.view_window()
+    }
+
+    fn on_close_requested(&self, _id: cosmic::iced::window::Id) -> Option<Msg> {
+        Some(Msg::Close)
     }
 }
 
@@ -444,7 +476,7 @@ mod tests {
         let mut new = old.clone();
         f(&mut new);
         let mut doc: toml_edit::DocumentMut = file.parse().unwrap();
-        write_changes(&mut doc, &new, &old);
+        write_changes(&mut doc, &new, &old).unwrap();
         let out = doc.to_string();
         assert_eq!(Config::parse(&out).0, new, "{out}");
         out
@@ -483,6 +515,15 @@ mod tests {
     fn an_inline_shadow_table_is_edited_in_place() {
         let out = changed("shadow = { radius = 5 }\n", |c| c.shadow.offset_y = 2);
         assert!(out.contains("offset_y = 2") && out.contains("radius = 5"), "{out}");
+    }
+
+    #[test]
+    fn a_shadow_that_isnt_a_table_is_an_error() {
+        let old = Config::default();
+        let mut new = old.clone();
+        new.shadow.radius = 5;
+        let mut doc: toml_edit::DocumentMut = "shadow = true\n".parse().unwrap();
+        assert!(write_changes(&mut doc, &new, &old).is_err());
     }
 
     #[test]

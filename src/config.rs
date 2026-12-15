@@ -91,6 +91,19 @@ pub fn path() -> PathBuf {
 impl Config {
     /// Reads the config file. A missing file gives the defaults. Returns a warning for
     /// a file that can't be read (the defaults are used then) and for each unknown key.
+    /// Like `load`, but a file that can't be read or parsed is an error rather than the
+    /// defaults, for callers that should keep what they have then.
+    pub fn read() -> Result<Config, String> {
+        match std::fs::read_to_string(path()) {
+            Ok(s) => {
+                toml::from_str::<toml::Table>(&s).map_err(|e| format!("{}: {e}", path().display()))?;
+                Ok(Config::parse(&s).0)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("can't read {}: {e}", path().display())),
+        }
+    }
+
     pub fn load() -> (Config, Vec<String>) {
         match std::fs::read_to_string(path()) {
             Ok(s) => Config::parse(&s),
@@ -130,15 +143,20 @@ impl Config {
         match &self.save_dir {
             Some(d) if d.starts_with("~/") => home().join(&d[2..]),
             Some(d) => PathBuf::from(d),
-            None => home().join("Pictures/Screenshots"),
+            None => default_save_dir(),
         }
     }
+}
+
+/// Where screenshots go when neither the config nor SNAPMARK_DIR says.
+pub fn default_save_dir() -> PathBuf {
+    home().join("Pictures/Screenshots")
 }
 
 /// Changes the config file in place: reads it (an empty document if there is none yet),
 /// lets `f` change it, and writes it back. Comments, layout and settings `f` doesn't
 /// touch are kept. Fails without writing when the file isn't valid TOML.
-pub fn edit(f: impl FnOnce(&mut toml_edit::DocumentMut)) -> Result<(), String> {
+pub fn edit(f: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<(), String>) -> Result<(), String> {
     let path = path();
     let text = match std::fs::read_to_string(&path) {
         Ok(s) => s,
@@ -147,7 +165,7 @@ pub fn edit(f: impl FnOnce(&mut toml_edit::DocumentMut)) -> Result<(), String> {
     };
     let mut doc: toml_edit::DocumentMut =
         text.parse().map_err(|e| format!("{} has an error, so it was left as it is: {e}", path.display()))?;
-    f(&mut doc);
+    f(&mut doc)?;
     write_file(&path, &doc.to_string()).map_err(|e| format!("can't save {}: {e}", path.display()))
 }
 
@@ -159,8 +177,17 @@ fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &path)
+    let written = std::fs::write(&tmp, text)
+        .and_then(|()| match std::fs::metadata(&path) {
+            // Keep a private config private.
+            Ok(m) => std::fs::set_permissions(&tmp, m.permissions()),
+            Err(_) => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&tmp, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Opens the config file in the default text editor, creating it from the commented
@@ -177,6 +204,7 @@ pub fn open_in_editor() {
     let opened = std::process::Command::new("xdg-open").arg(&path).spawn();
     #[cfg(target_os = "macos")]
     let opened = std::process::Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
+    // For the Windows port (src/platform/windows), which shares this file.
     #[cfg(windows)]
     let opened = std::process::Command::new("notepad.exe").arg(&path).spawn();
     if let Err(e) = opened {

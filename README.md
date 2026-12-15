@@ -87,8 +87,8 @@ update; `sudo apt remove snapmark` uninstalls. You can also download the `.deb` 
 [release](https://github.com/other-max/snapmark/releases) and run
 `sudo apt install ./snapmark-linux-amd64.deb`.
 
-Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. The app
-menu also gets *Snapmark Settings*. If your
+Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. The package
+also adds *Snapmark Settings* to the app menu. If your
 compositor lacks the clipboard's data-control protocol, Snapmark falls back to `wl-copy`
 when `wl-clipboard` is installed.
 

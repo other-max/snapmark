@@ -37,9 +37,10 @@ That prompt is from the system and is expected.
 
 Menu-bar icon → *Settings…* opens the Settings window: save folder, left-handed keys,
 the capture shortcut and the drop shadow (with a preview). Changes are saved to
-`~/.config/snapmark/config.toml` as you make them; a new shortcut takes effect when the
-window closes. Its *Edit config file* button opens that file for the rest (such as your own
-keys). If you edit the file by hand, quit and reopen Snapmark for a new shortcut. The
+`~/.config/snapmark/config.toml` as you make them (a shortcut once you press Enter), and a
+new shortcut takes effect when the window closes. Its *Edit config file* button opens that
+file for the rest, such as your own keys. A shortcut edited in the file by hand takes
+effect when you next close Settings, or quit and reopen Snapmark. The
 macOS-only setting is the capture shortcut:
 
 ```toml

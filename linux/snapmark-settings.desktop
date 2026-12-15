@@ -8,3 +8,4 @@ Terminal=false
 Categories=Settings;Graphics;
 Keywords=screenshot;snapmark;preferences;shadow;
 StartupNotify=true
+StartupWMClass=dev.snapmark.Settings

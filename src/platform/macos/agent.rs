@@ -112,7 +112,9 @@ pub fn run(config: &Config) {
         &PredefinedMenuItem::separator(),
         &quit_item,
     ]);
-    HOTKEY.with(|h| *h.borrow_mut() = Some(Hotkey { manager, current: None, shot_item: shot_item.clone() }));
+    HOTKEY.with(|h| {
+        *h.borrow_mut() = Some(Hotkey { manager, current: None, applied: None, shot_item: shot_item.clone() })
+    });
     set_hotkey(config.hotkey.clone());
     // The status item may only be made once the run loop is going (tray-icon's rule on
     // macOS): before that it can fail to show. The delegate makes it on launch.
@@ -258,6 +260,8 @@ fn show_running_alert(mtm: MainThreadMarker) {
 struct Hotkey {
     manager: GlobalHotKeyManager,
     current: Option<HotKey>,
+    /// The config's `hotkey` as last applied, so an unchanged one isn't reported again.
+    applied: Option<Option<String>>,
     shot_item: MenuItem,
 }
 
@@ -270,6 +274,10 @@ fn set_hotkey(spec: Option<String>) {
     HOTKEY.with(|h| {
         let mut h = h.borrow_mut();
         let Some(h) = h.as_mut() else { return };
+        if h.applied.as_ref() == Some(&spec) {
+            return;
+        }
+        h.applied = Some(spec.clone());
         let mut spec = spec.unwrap_or_else(|| DEFAULT_HOTKEY.into());
         let wanted: HotKey = match spec.parse() {
             Ok(k) => k,
@@ -318,11 +326,12 @@ static SETTINGS_PID: AtomicU32 = AtomicU32::new(0);
 fn open_settings() {
     let pid = SETTINGS_PID.load(Ordering::Relaxed);
     if pid != 0 {
+        // Still starting up, it isn't an app yet: it comes to the front by itself then.
         if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32) {
             #[allow(deprecated)]
             app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
-            return;
         }
+        return;
     }
     let exe = std::env::current_exe().unwrap_or_else(|_| "snapmark".into());
     let mut child = match Command::new(exe).arg("--settings").spawn() {
@@ -333,7 +342,11 @@ fn open_settings() {
     std::thread::spawn(move || {
         let _ = child.wait();
         SETTINGS_PID.store(0, Ordering::Relaxed);
-        dispatch2::DispatchQueue::main().exec_async(|| set_hotkey(Config::load().0.hotkey));
+        // A config that no longer parses keeps the shortcut that works.
+        dispatch2::DispatchQueue::main().exec_async(|| match Config::read() {
+            Ok(c) => set_hotkey(c.hotkey),
+            Err(e) => crate::platform::report_error("Problem in config.toml", &e),
+        });
     });
 }
 
