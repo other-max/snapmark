@@ -59,6 +59,14 @@ jobs:
           sudo cp apple-codesign-*/rcodesign /usr/local/bin/
           rcodesign --version
 
+      # The app icon for macOS 26+ is compiled by Xcode 26's actool; the runner's default
+      # Xcode may be older.
+      - name: Use Xcode 26 or later
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
       - name: Build Snapmark.app
         run: |
           if [ -n "$SIGN_P12_BASE64" ]; then

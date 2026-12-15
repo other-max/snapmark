@@ -25,6 +25,16 @@ rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/snapmark" \
   target/aarch64-apple-darwin/release/snapmark target/x86_64-apple-darwin/release/snapmark
 cp macos/Snapmark.icns "$APP/Contents/Resources/"
+# macOS 26 and later draw icons from Assets.car, compiled from the Icon Composer file;
+# given only the .icns they shrink it onto a gray tile. Needs Xcode 26 or later. Older
+# macOS versions keep using Snapmark.icns.
+ICONS=$(mktemp -d)
+xcrun actool macos/Snapmark.icon --compile "$ICONS" \
+  --app-icon Snapmark --platform macosx --target-device mac \
+  --minimum-deployment-target 14.0 --output-partial-info-plist "$ICONS/partial.plist" \
+  --errors --warnings --output-format human-readable-text
+cp "$ICONS/Assets.car" "$APP/Contents/Resources/"
+rm -rf "$ICONS"
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
 
 if [ -n "${SIGN_P12:-}" ]; then
