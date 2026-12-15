@@ -20,7 +20,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26: on the macos-15 image, Xcode 26's actool crashes compiling the .icon
+    # (IBPlatformToolFailureException, AssetCatalogAgent closed the connection).
+    runs-on: macos-26
     env:
       # Optional. Without them the app is ad-hoc signed and macOS asks for Screen
       # Recording again after each update. See macos/README.md.
