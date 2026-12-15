@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.3.0: both platforms build, then one job publishes the release.
+# Push a tag like v0.3.0: both platforms build, and each adds its file to the release.
 on:
   push:
     tags: ["v*"]
@@ -18,8 +18,10 @@ jobs:
     uses: ./.github/workflows/macos.yml
     secrets: inherit
 
-  publish:
-    needs: [linux, macos]
+  # Each platform publishes on its own, so a slow or missing macOS runner never holds
+  # back the Linux package. Whichever job comes first creates the release.
+  publish-linux:
+    needs: linux
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -28,17 +30,32 @@ jobs:
         with:
           name: snapmark-linux-amd64
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: Snapmark-macos
-          path: dist
-
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           ls -l dist
-          gh release create "$TAG" dist/snapmark-linux-amd64.deb dist/Snapmark-macos.zip \
-            --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-            --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app (see macos/README.md). Changes: CHANGELOG.md."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+              --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md."
+          gh release upload "$TAG" dist/snapmark-linux-amd64.deb --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-macos:
+    # After Linux, so the two never race to create the release.
+    needs: [macos, publish-linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Snapmark-macos
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          gh release upload "$TAG" dist/Snapmark-macos.dmg --repo "$GITHUB_REPOSITORY" --clobber

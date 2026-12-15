@@ -1,12 +1,13 @@
 #!/bin/bash
-# Builds Snapmark.app (universal: Apple Silicon + Intel) and zips it. Runs on macOS.
+# Builds Snapmark.app (universal: Apple Silicon + Intel) and a disk image to install it
+# from. Runs on macOS.
 #
 #   macos/bundle.sh            ad-hoc signature (macOS forgets Screen Recording on update)
 #   SIGN_P12=cert.p12 SIGN_P12_PASSWORD=... macos/bundle.sh
 #                              signed with that certificate: a stable identity, so the
 #                              Screen Recording permission survives updates
 #
-# Output: dist/Snapmark.app and dist/Snapmark-macos.zip
+# Output: dist/Snapmark.app and dist/Snapmark-macos.dmg
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,5 +39,12 @@ fi
 codesign --verify --strict --verbose=2 "$APP"
 codesign -d -r- "$APP"
 
-(cd dist && ditto -c -k --keepParent Snapmark.app Snapmark-macos.zip)
-echo "dist/Snapmark-macos.zip"
+# The disk image opens as a window with the app beside an Applications shortcut, to drag
+# one onto the other.
+STAGE=$(mktemp -d)
+ditto "$APP" "$STAGE/Snapmark.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname Snapmark -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov dist/Snapmark-macos.dmg
+rm -rf "$STAGE"
+hdiutil verify dist/Snapmark-macos.dmg
+echo "dist/Snapmark-macos.dmg"
