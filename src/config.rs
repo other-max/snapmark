@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub save_dir: Option<String>,
@@ -20,6 +20,22 @@ pub struct Config {
     /// Rebinds single-key shortcuts: action name = key, e.g. `copy_save = "Space"`.
     pub keys: BTreeMap<String, String>,
     pub shadow: ShadowCfg,
+    /// Linux: look for a new release once a day (macOS: Sparkle has its own setting).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub check_for_updates: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            save_dir: None,
+            left_handed: false,
+            hotkey: None,
+            keys: BTreeMap::new(),
+            shadow: ShadowCfg::default(),
+            check_for_updates: true,
+        }
+    }
 }
 
 /// Written by the macOS menu's "Open config file" when there is none yet.
@@ -28,7 +44,7 @@ pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Every key the config file may hold, per table ("" = top level).
 const KNOWN: [(&str, &[&str]); 2] = [
-    ("", &["save_dir", "left_handed", "hotkey", "keys", "shadow"]),
+    ("", &["save_dir", "left_handed", "hotkey", "keys", "shadow", "check_for_updates"]),
     ("shadow", &["enabled", "radius", "offset_y", "opacity"]),
 ];
 
@@ -225,6 +241,13 @@ mod tests {
                 assert!(text.contains(k), "config.example.toml doesn't mention {k}");
             }
         }
+    }
+
+    #[test]
+    fn update_checks_default_on() {
+        assert!(Config::default().check_for_updates);
+        assert!(Config::parse("left_handed = true").0.check_for_updates);
+        assert!(!Config::parse("check_for_updates = false").0.check_for_updates);
     }
 
     #[test]

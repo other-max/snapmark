@@ -22,7 +22,7 @@ use objc2_foundation::{NSNotification, NSString, NSUserDefaults};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use super::{capture, clipboard};
+use super::{capture, clipboard, updater};
 use crate::config::Config;
 
 pub const DEFAULT_HOTKEY: &str = "cmd+shift+2";
@@ -142,12 +142,14 @@ pub fn run(config: &Config) {
         None => "Take screenshot".into(),
     };
     let shot_item = MenuItem::new(shot_label, true, None);
+    let update_item = MenuItem::new(updater::CHECK_LABEL, true, None);
     let settings_item = MenuItem::new("Screen Recording settings…", true, None);
     let config_item = MenuItem::new("Open config file", true, None);
     let quit_item = MenuItem::new("Quit Snapmark", true, None);
     let menu = Menu::new();
     let _ = menu.append_items(&[
         &shot_item,
+        &update_item,
         &PredefinedMenuItem::separator(),
         &settings_item,
         &config_item,
@@ -155,10 +157,13 @@ pub fn run(config: &Config) {
         &quit_item,
     ]);
     // The status item may only be made once the run loop is going (tray-icon's rule on
-    // macOS): before that it can fail to show. The delegate makes it on launch.
+    // macOS): before that it can fail to show. The delegate makes it on launch, and
+    // starts the updater then too.
+    let label_item = update_item.clone();
     SETUP.with(|s| {
         *s.borrow_mut() = Some(Box::new(move || {
             seed_tray_position();
+            updater::start(mtm, label_item);
             let tray = TrayIconBuilder::new()
                 .with_autosave_name(TRAY_NAME)
                 .with_icon_templated(tray_icon())
@@ -185,8 +190,13 @@ pub fn run(config: &Config) {
             }
         }));
     }
-    let (shot_id, settings_id, config_id, quit_id) =
-        (shot_item.id().clone(), settings_item.id().clone(), config_item.id().clone(), quit_item.id().clone());
+    let (shot_id, update_id, settings_id, config_id, quit_id) = (
+        shot_item.id().clone(),
+        update_item.id().clone(),
+        settings_item.id().clone(),
+        config_item.id().clone(),
+        quit_item.id().clone(),
+    );
     MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
         if ev.id == shot_id {
             let running = running.clone();
@@ -195,6 +205,10 @@ pub fn run(config: &Config) {
                 std::thread::sleep(Duration::from_millis(250));
                 shoot(&running);
             });
+        } else if ev.id == update_id {
+            if let Some(mtm) = MainThreadMarker::new() {
+                updater::check_now(mtm);
+            }
         } else if ev.id == settings_id {
             open_screen_recording_settings();
         } else if ev.id == config_id {

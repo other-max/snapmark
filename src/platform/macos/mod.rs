@@ -1,10 +1,11 @@
 //! macOS backend: ScreenCaptureKit capture, overlay windows, pasteboard, notifications,
-//! and the resident menu-bar app that owns the global hotkey.
+//! the resident menu-bar app that owns the global hotkey, and Sparkle updates.
 
 pub mod agent;
 mod capture;
 mod clipboard;
 pub mod overlay;
+mod updater;
 
 pub use capture::{capture_all, has_permission};
 pub use clipboard::{copy_png, copy_text, paste_text};

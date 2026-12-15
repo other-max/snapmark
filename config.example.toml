@@ -12,6 +12,10 @@
 # (On Linux, bind `snapmark` to a key in your desktop's keyboard settings.)
 # hotkey = "cmd+shift+2"
 
+# Linux: look for a new Snapmark once a day (after a capture) and offer to install it.
+# On macOS, use Check for Updates… in the menu-bar menu instead.
+# check_for_updates = true
+
 # Rebind any single-key shortcut: action = key. Actions: select, arrow, line, box,
 # xbox, step, text, emoji, smaller, bigger, next_color, prev_color, step_down,
 # step_up, delete, copy, copy_save. Keys: a letter, digit, ; / . , ' [ ] - = ` \,

@@ -7,13 +7,16 @@
 #                              signed with that certificate: a stable identity, so the
 #                              Screen Recording permission survives updates
 #
-# Output: dist/Snapmark.app and dist/Snapmark-macos.dmg
+# Output: dist/Snapmark.app and dist/Snapmark-macos.dmg. For a release, macos/appcast.sh
+# then writes the update feed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-BUILD=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 ID=dev.snapmark.Snapmark
+
+# Sparkle, the updater (src/platform/macos/updater.rs): fetched once into target/.
+source macos/sparkle.sh
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
   rustup target add "$t" >/dev/null
@@ -21,7 +24,7 @@ for t in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 
 APP=dist/Snapmark.app
-rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 lipo -create -output "$APP/Contents/MacOS/snapmark" \
   target/aarch64-apple-darwin/release/snapmark target/x86_64-apple-darwin/release/snapmark
 cp macos/Snapmark.icns "$APP/Contents/Resources/"
@@ -54,16 +57,31 @@ elif [ "${REQUIRE_ICON:-}" = 1 ]; then
 else
   echo "warning: no Xcode 26 actool; macOS 26+ will show the icon on a gray tile" >&2
 fi
-sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
+# Sparkle compares CFBundleVersion, so it is the release version too: CI builds between
+# releases carry the last release's number and are offered the next one.
+sed -e "s/@VERSION@/$VERSION/g" macos/Info.plist > "$APP/Contents/Info.plist"
+
+# ditto keeps the framework's symlinks. Its XPC services are only for sandboxed apps,
+# which Snapmark isn't (Sparkle's docs say they can go).
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+ditto "$SPARKLE/Sparkle.framework" "$FW"
+rm -rf "$FW/XPCServices" "$FW/Versions/B/XPCServices"
 
 if [ -n "${SIGN_P12:-}" ]; then
   echo "Signing with the certificate in $SIGN_P12"
+  # Signs the nested Sparkle helpers and framework too, inside out.
   rcodesign sign \
     --p12-file "$SIGN_P12" --p12-password "${SIGN_P12_PASSWORD:-}" "$APP"
 else
   echo "No certificate given: ad-hoc signature"
+  # Inside out: Sparkle's helpers, the framework (re-sealed without its XPC services),
+  # then the app.
+  for code in "$FW/Versions/B/Autoupdate" "$FW/Versions/B/Updater.app" "$FW"; do
+    codesign --force --sign - "$code"
+  done
   codesign --force --identifier "$ID" --sign - "$APP"
 fi
+codesign --verify --deep --strict "$APP"
 # A broken signature fails the build here rather than on someone's Mac.
 codesign --verify --strict --verbose=2 "$APP"
 codesign -d -r- "$APP"

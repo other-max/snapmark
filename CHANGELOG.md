@@ -10,6 +10,13 @@
 - New, more colorful app icon (orange to violet). On macOS 26 and later it ships in the
   new icon format, so macOS shows it in full color instead of shrinking it onto a gray
   tile.
+- macOS: automatic updates with Sparkle. Snapmark checks once a day and offers new
+  versions; *Check for Updates…* in the menu checks now. Install this version by hand
+  once (quit Snapmark first); later ones install themselves.
+- Linux: *Check for Updates* in the app-menu entry's right-click menu (or
+  `snapmark --check-updates`), and a daily check after a capture that offers to install
+  the new `.deb` (`check_for_updates = false` turns it off).
+- macOS: the app's build number (`CFBundleVersion`) is now its version.
 
 ## 0.2.1 (2026-12-15)
 

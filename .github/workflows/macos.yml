@@ -12,6 +12,8 @@ on:
         required: false
       MACOS_SIGN_P12_PASSWORD:
         required: false
+      SPARKLE_ED_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -75,13 +77,31 @@ jobs:
             echo "$SIGN_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/sign.p12"
             export SIGN_P12="$RUNNER_TEMP/sign.p12"
           fi
-          REQUIRE_ICON=1 BUILD_NUMBER=${{ github.run_number }} macos/bundle.sh
+          REQUIRE_ICON=1 macos/bundle.sh
           rm -f "$RUNNER_TEMP/sign.p12"
+
+      # A step of its own, so the build above never sees the key.
+      - name: Update feed (appcast.xml)
+        if: github.ref_type == 'tag'
+        env:
+          # Signs the feed. Without it the release still builds, but installed copies
+          # aren't offered it. See macos/README.md.
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_ED_PRIVATE_KEY" ]; then
+            echo "::warning::SPARKLE_ED_PRIVATE_KEY isn't set: no update feed for this release"
+            exit 0
+          fi
+          macos/appcast.sh "$GITHUB_REF_NAME"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Snapmark-macos
-          path: dist/Snapmark-macos.dmg
+          # appcast.xml exists only for a release built with the feed key.
+          path: |
+            dist/Snapmark-macos.dmg
+            dist/appcast.xml
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:

@@ -23,12 +23,20 @@
 	<key>CFBundleShortVersionString</key>
 	<string>@VERSION@</string>
 	<key>CFBundleVersion</key>
-	<string>@BUILD@</string>
+	<string>@VERSION@</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- Sparkle updates (src/platform/macos/updater.rs). The feed is published with each
+	     release by .github/workflows/release.yml; the key checks the download's signature. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/other-max/snapmark/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>2fY8/rUxwx3XdFM0jqwKV84N+m71k8V3jOMJuhR6Hb8=</string>
+	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Snapmark captures the screen when you press its shortcut, so you can mark up a region.</string>

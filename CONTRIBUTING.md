@@ -62,4 +62,8 @@ pixels-per-unit scale, and the region is rendered at the highest scale it touche
 
 Bump `version` in `Cargo.toml`, add a section to `CHANGELOG.md`, then push a tag such as
 `v0.3.0`. The *Release* workflow builds both platforms and publishes the `.deb` and the
-macOS app.
+macOS app, plus `appcast.xml`, the Sparkle feed that installed Mac copies update from
+(needs the `SPARKLE_ED_PRIVATE_KEY` secret; see [macos/README.md](macos/README.md)). The
+tag must be `v` plus the `Cargo.toml` version, and `CHANGELOG.md` needs a `## <version>`
+section (it becomes the Mac release notes): `macos/appcast.sh` stops otherwise. Linux copies
+find the release through GitHub's API (`src/updates.rs`).
