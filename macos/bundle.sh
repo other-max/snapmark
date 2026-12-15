@@ -25,16 +25,35 @@ rm -rf dist && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/snapmark" \
   target/aarch64-apple-darwin/release/snapmark target/x86_64-apple-darwin/release/snapmark
 cp macos/Snapmark.icns "$APP/Contents/Resources/"
-# macOS 26 and later draw icons from Assets.car, compiled from the Icon Composer file;
-# given only the .icns they shrink it onto a gray tile. Needs Xcode 26 or later. Older
-# macOS versions keep using Snapmark.icns.
-ICONS=$(mktemp -d)
-xcrun actool macos/Snapmark.icon --compile "$ICONS" \
-  --app-icon Snapmark --platform macosx --target-device mac \
-  --minimum-deployment-target 14.0 --output-partial-info-plist "$ICONS/partial.plist" \
-  --errors --warnings --output-format human-readable-text
-cp "$ICONS/Assets.car" "$APP/Contents/Resources/"
-rm -rf "$ICONS"
+# macOS 26 and later draw the icon from Assets.car, compiled from the Icon Composer file
+# by Xcode 26's actool; given only the .icns they shrink it onto a gray tile. Without
+# Xcode 26 the app ships with the .icns alone (fine before macOS 26). ICON_XCODE names an
+# Xcode to take actool from without switching the whole build to it; REQUIRE_ICON=1 (CI)
+# makes a missing actool an error.
+actool() {
+  if [ -n "${ICON_XCODE:-}" ]; then
+    DEVELOPER_DIR="$ICON_XCODE/Contents/Developer" xcrun actool "$@"
+  else
+    xcrun actool "$@"
+  fi
+}
+ACTOOL_VERSION=$(actool --version 2>/dev/null \
+  | sed -n '/short-bundle-version/{n;s/.*<string>\([0-9]*\).*/\1/p;}' || true)
+if [ "${ACTOOL_VERSION:-0}" -ge 26 ]; then
+  ICONS=$(mktemp -d)
+  actool macos/Snapmark.icon --compile "$ICONS" \
+    --app-icon Snapmark --platform macosx --target-device mac \
+    --minimum-deployment-target 14.0 --output-partial-info-plist "$ICONS/partial.plist" \
+    --errors --warnings --output-format human-readable-text
+  ls "$ICONS" && cat "$ICONS/partial.plist"
+  cp "$ICONS/Assets.car" "$APP/Contents/Resources/"
+  rm -rf "$ICONS"
+elif [ "${REQUIRE_ICON:-}" = 1 ]; then
+  echo "error: Xcode 26 or later is needed to compile macos/Snapmark.icon" >&2
+  exit 1
+else
+  echo "warning: no Xcode 26 actool; macOS 26+ will show the icon on a gray tile" >&2
+fi
 sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/$BUILD/" macos/Info.plist > "$APP/Contents/Info.plist"
 
 if [ -n "${SIGN_P12:-}" ]; then

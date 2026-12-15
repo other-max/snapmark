@@ -96,6 +96,19 @@ Install Rust with [rustup](https://rustup.rs) and the Xcode Command Line Tools
 (`xcode-select --install`), then run `macos/bundle.sh`. A locally built app isn't
 quarantined, so Gatekeeper doesn't ask.
 
+The app icon for macOS 26 and later is compiled from `macos/Snapmark.icon` by Xcode 26's
+`actool`, so that step needs the full Xcode 26 or later (set `ICON_XCODE=/Applications/Xcode.app`
+if it isn't your selected Xcode). Without it the build still works, and the app uses
+`macos/Snapmark.icns`, which macOS 26 and later show shrunk onto a gray tile.
+
+### Changing the icon
+
+The artwork is drawn three times, on the same 1024 px grid: `linux/snapmark.svg` (the
+source), the layers in `macos/Snapmark.icon/Assets/` (the same shapes full-bleed, without
+shadows, background as its own layer; open the folder in Icon Composer to preview it), and
+`macos/Snapmark.icns`. Render the SVG at 16 to 1024 px into a `Snapmark.iconset` folder and
+run `iconutil -c icns Snapmark.iconset` to rebuild the .icns.
+
 ## Corporate Macs
 
 Admin rights cover the *Open Anyway* step. They don't override a management (MDM)

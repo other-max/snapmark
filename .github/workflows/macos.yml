@@ -59,13 +59,15 @@ jobs:
           sudo cp apple-codesign-*/rcodesign /usr/local/bin/
           rcodesign --version
 
-      # The app icon for macOS 26+ is compiled by Xcode 26's actool; the runner's default
-      # Xcode may be older.
-      - name: Use Xcode 26 or later
+      # The app icon for macOS 26+ needs Xcode 26's actool. Only actool uses it (via
+      # ICON_XCODE); the app itself still builds with the runner's default Xcode. Release
+      # Xcodes only: the image can also carry betas and release candidates.
+      - name: Find Xcode 26 for the app icon
         run: |
-          XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -1)
-          sudo xcode-select -s "$XCODE"
-          xcodebuild -version
+          XCODE=$(ls -d /Applications/Xcode_2[6-9].*.app | grep -Ev 'beta|Release_Candidate' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then echo "No Xcode 26 or later on this runner" >&2; exit 1; fi
+          echo "Using $XCODE"
+          echo "ICON_XCODE=$XCODE" >> "$GITHUB_ENV"
 
       - name: Build Snapmark.app
         run: |
@@ -73,7 +75,7 @@ jobs:
             echo "$SIGN_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/sign.p12"
             export SIGN_P12="$RUNNER_TEMP/sign.p12"
           fi
-          BUILD_NUMBER=${{ github.run_number }} macos/bundle.sh
+          REQUIRE_ICON=1 BUILD_NUMBER=${{ github.run_number }} macos/bundle.sh
           rm -f "$RUNNER_TEMP/sign.p12"
 
       - uses: actions/upload-artifact@v4
