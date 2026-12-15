@@ -55,7 +55,10 @@ raw-window-handle = "0.6"
 git = "https://github.com/pop-os/libcosmic.git"
 rev = "b713738bb8d950d951d95b7b4b56da9839bffd73"
 default-features = false
-features = ["tokio", "winit", "wgpu"]
+# multi-window: the overlay opens its own borderless window per display. Without it
+# libcosmic runs a single ordinary window (title bar, no overlay) and ignores ours.
+# On Linux the "wayland" feature turns it on.
+features = ["tokio", "winit", "wgpu", "multi-window"]
 
 [profile.release]
 debug = false
