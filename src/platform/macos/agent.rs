@@ -64,6 +64,23 @@ fn tray_icon() -> Icon {
     Icon::from_rgba(crate::render::rgba_from_pixmap(&pm), n, n).expect("icon")
 }
 
+/// Names the menu-bar icon, so macOS remembers where it sits.
+const TRAY_NAME: &str = "Snapmark";
+
+/// Where a new menu-bar icon goes the first time: macOS adds it at the left end of the
+/// icons, which on a MacBook with a full menu bar is behind the camera notch, out of sight
+/// and out of reach. macOS keeps each named icon's place in the app's defaults as its
+/// distance from the right edge of the screen; seeding it puts Snapmark at the right end
+/// instead, next to the system icons. Only when no place is stored yet: once someone
+/// ⌘-drags the icon, macOS writes its new place here and that wins.
+fn seed_tray_position() {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(&format!("NSStatusItem Preferred Position {TRAY_NAME}"));
+    if defaults.objectForKey(&key).is_none() {
+        defaults.setDouble_forKey(0.0, &key);
+    }
+}
+
 /// Starts a capture unless one is already open.
 fn shoot(running: &Mutex<Option<Child>>) {
     let mut slot = running.lock().unwrap_or_else(|e| e.into_inner());
@@ -141,7 +158,9 @@ pub fn run(config: &Config) {
     // macOS): before that it can fail to show. The delegate makes it on launch.
     SETUP.with(|s| {
         *s.borrow_mut() = Some(Box::new(move || {
+            seed_tray_position();
             let tray = TrayIconBuilder::new()
+                .with_autosave_name(TRAY_NAME)
                 .with_icon_templated(tray_icon())
                 .with_tooltip("Snapmark")
                 .with_menu(Box::new(menu))
@@ -191,7 +210,8 @@ pub fn run(config: &Config) {
 thread_local! {
     /// Builds the menu-bar icon; run once the app has finished launching.
     static SETUP: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
-    /// Kept alive here: dropping it removes the icon.
+    /// Kept alive here: dropping or hiding it removes the icon, and macOS then forgets
+    /// where the user had dragged it.
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
     /// The capture shortcut as the menu shows it, e.g. "⌘⇧2"; None if it didn't register.
     static SHORTCUT: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -261,9 +281,10 @@ fn show_running_alert(mtm: MainThreadMarker) {
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str("Snapmark is running"));
     alert.setInformativeText(&NSString::from_str(&format!(
-        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow. \
-         If you can't see it there, the menu bar may be too full and macOS hides it behind \
-         the camera notch. Open Snapmark again any time to get back here."
+        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow, \
+         next to the system icons at first. To move it, hold ⌘ and drag it. If you can't see it, the menu bar \
+         may be too full and macOS hides it behind the camera notch, or it is switched off \
+         in System Settings → Menu Bar. Open Snapmark again any time to get back here."
     )));
     alert.addButtonWithTitle(&NSString::from_str("OK"));
     alert.addButtonWithTitle(&NSString::from_str("Quit Snapmark"));

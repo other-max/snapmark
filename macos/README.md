@@ -23,10 +23,13 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
    menu-bar icon and open it again (macOS only applies the permission after a restart).
 5. Press **⌘⇧2**.
 
-Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow; on a
-MacBook with a full menu bar, macOS can hide it behind the camera notch. Opening Snapmark
-again while it runs (Finder, Spotlight, Launchpad) shows a note with a **Quit Snapmark**
-button (the same note appears on first launch), so you can always stop it, for example to move it to the Trash.
+Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow. It starts
+at the right end of the menu bar, next to the system icons, where the camera notch on a
+MacBook is much less likely to hide it; hold ⌘ and drag it to move it. If you can't see
+it, check *System Settings → Menu Bar* (macOS 26 and later) that Snapmark is allowed in
+the menu bar. Opening Snapmark again while it runs (Finder, Spotlight, Launchpad) shows a
+note with a **Quit Snapmark** button (the same note appears on first launch), so you can
+always stop it, for example to move it to the Trash.
 
 To start it at login: System Settings → General → Login Items → add Snapmark.
 
