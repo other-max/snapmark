@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- macOS: the disk image opens to a styled window, with the app, an arrow and the
+  Applications shortcut laid out to drag across.
+
 ## 0.2.1 (2026-12-15)
 
 - macOS: the capture overlay works. It opened as an ordinary black window with a title bar
