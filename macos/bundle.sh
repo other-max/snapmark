@@ -39,19 +39,70 @@ fi
 codesign --verify --strict --verbose=2 "$APP"
 codesign -d -r- "$APP"
 
-# The disk image opens as a window with the app beside an Applications shortcut, to drag
-# one onto the other.
+# The disk image opens as a window with the app beside an Applications shortcut and an
+# arrow between them, to drag one onto the other.
 STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+RW=dist/Snapmark-rw.dmg
+MNT=
+cleanup() {
+  [ -n "$MNT" ] && hdiutil detach "$MNT" -force >/dev/null 2>&1 || true
+  rm -rf "$STAGE" "$RW"
+}
+trap cleanup EXIT
 ditto "$APP" "$STAGE/Snapmark.app"
 ln -s /Applications "$STAGE/Applications"
+mkdir "$STAGE/.background"
+# One TIFF with both resolutions, so Retina screens get the sharp one.
+tiffutil -cathidpicheck macos/dmg-background.png macos/dmg-background@2x.png \
+  -out "$STAGE/.background/background.tiff"
+
 # hdiutil now and then fails with "Resource busy" on CI machines; a retry clears it.
-for try in 1 2 3; do
-  if hdiutil create -volname Snapmark -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov dist/Snapmark-macos.dmg; then
-    break
-  fi
-  [ "$try" = 3 ] && exit 1
-  sleep 5
-done
+retry() {
+  for try in 1 2 3; do
+    "$@" && return 0
+    echo "retrying: $*" >&2
+    sleep 5
+  done
+  return 1
+}
+
+retry hdiutil create -volname Snapmark -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
+MNT=$(hdiutil attach -readwrite -noverify -noautoopen "$RW" | awk -F'\t' '/Apple_HFS/ {print $NF}')
+VOL=$(basename "$MNT")
+
+# Finder stores the window layout in the image's .DS_Store. If Finder can't be scripted
+# (no GUI session), the image still works, just without the layout.
+if ! osascript <<APPLESCRIPT
+tell application "Finder"
+  with timeout of 120 seconds
+    tell disk "$VOL"
+      open
+      set current view of container window to icon view
+      set toolbar visible of container window to false
+      set statusbar visible of container window to false
+      set the bounds of container window to {200, 120, 860, 548}
+      set opts to the icon view options of container window
+      set arrangement of opts to not arranged
+      set icon size of opts to 128
+      set text size of opts to 13
+      set background picture of opts to file ".background:background.tiff"
+      set position of item "Snapmark.app" of container window to {170, 190}
+      set position of item "Applications" of container window to {490, 190}
+      close
+      open
+      update without registering applications
+      delay 2
+      close
+    end tell
+  end timeout
+end tell
+APPLESCRIPT
+then
+  echo "warning: Finder layout failed; the disk image has the default window" >&2
+fi
+sync
+retry hdiutil detach "$MNT"
+MNT=
+retry hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o dist/Snapmark-macos.dmg
 hdiutil verify dist/Snapmark-macos.dmg
 echo "dist/Snapmark-macos.dmg"
