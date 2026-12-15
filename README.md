@@ -85,7 +85,8 @@ This downloads `snapmark-linux-amd64.deb` from the latest release and installs i
 else is needed: the clipboard and notifications are built in. Snapmark looks for a new release
 once a day (after a capture) and offers to install it from a notification; right-click
 Snapmark in the app menu → *Check for Updates* to look now (or set
-`check_for_updates = false` to turn the daily check off). Running the same line again also
+`check_for_updates = false` to turn the daily check off). The check only asks GitHub for
+the latest release; the download is checked against the checksum GitHub publishes. Running the same line again also
 updates. `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
 [release](https://github.com/other-max/snapmark/releases) and run
 `sudo apt install ./snapmark-linux-amd64.deb`.

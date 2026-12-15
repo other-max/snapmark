@@ -3,12 +3,14 @@
 //! `snapmark --check-updates` asks GitHub for the latest release. If it is newer than this
 //! build, a notification offers to install it. For the .deb that means downloading the
 //! new package and installing it with `pkexec apt-get install`, which asks for the
-//! password in the desktop's own dialog. Other installs (built from source) get a button
+//! password in the desktop's own dialog. The download must match the SHA-256 that GitHub
+//! recorded when the release was published. Other installs (built from source) get a button
 //! to the release page instead.
 //!
 //! The same check runs on its own at most once a day, in the background after a capture,
 //! unless `check_for_updates = false` is set in config.toml. Only that check is quiet:
-//! "up to date" and errors are shown only when someone asked.
+//! "up to date" and errors are shown only when someone asked. The check sends GitHub
+//! nothing but the request itself (its user agent names this version).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,6 +37,8 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    /// "sha256:<hex>", which GitHub records when the file is uploaded.
+    digest: Option<String>,
 }
 
 /// "v1.2.3" or "1.2.3" → (1, 2, 3). Anything after the patch number (e.g. "-beta") is
@@ -53,20 +57,21 @@ fn is_newer(tag: &str, current: &str) -> bool {
     matches!((parse_version(tag), parse_version(current)), (Some(a), Some(b)) if a > b)
 }
 
-fn agent() -> ureq::Agent {
+/// `timeout` covers the whole request, body included.
+fn agent(timeout: Duration) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig};
     ureq::Agent::config_builder()
         // The system's certificates, so a network that inspects TLS with its own
         // certificate authority (common at work) doesn't break the check.
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(Some(timeout))
         .user_agent(concat!("snapmark/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
 
 fn latest_release() -> Result<Release, ureq::Error> {
-    agent()
+    agent(Duration::from_secs(30))
         .get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
         .header("Accept", "application/vnd.github+json")
         .call()?
@@ -95,11 +100,17 @@ pub fn check(quiet: bool) {
         return;
     }
     let version = release.tag_name.trim_start_matches('v');
+    let deb = release.assets.iter().find(|a| a.name == DEB_ASSET);
+    // Each platform's build adds its file to the release on its own, so a release can be
+    // "latest" for a few minutes before its .deb is there. The daily check waits for it.
+    if quiet && deb.is_none() && installed_from_deb() {
+        return;
+    }
     let body = format!("Version {version} is available (you have {current}).");
-    match release.assets.iter().find(|a| a.name == DEB_ASSET) {
-        Some(deb) if installed_from_deb() && has_pkexec() => {
+    match (deb, pkexec()) {
+        (Some(deb), Some(pkexec)) if installed_from_deb() => {
             if ask(&body, "Install update", quiet) {
-                install(&deb.browser_download_url, version);
+                install(deb, version, pkexec);
             }
         }
         _ => {
@@ -141,28 +152,41 @@ fn ask(body: &str, button: &str, quiet: bool) -> bool {
     go
 }
 
-/// Installed by the .deb (rather than built from source): apt can replace it.
+/// Installed by the .deb (rather than built from source): apt can replace it. The .deb
+/// is built for amd64 only.
 fn installed_from_deb() -> bool {
+    if !cfg!(target_arch = "x86_64") {
+        return false;
+    }
     let exe = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok());
     exe.as_deref() == Some(Path::new("/usr/bin/snapmark")) && Path::new("/var/lib/dpkg/info/snapmark.list").exists()
 }
 
-fn has_pkexec() -> bool {
-    ["/usr/bin/pkexec", "/bin/pkexec"].iter().any(|p| Path::new(p).exists())
+fn pkexec() -> Option<&'static Path> {
+    ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().map(Path::new).find(|p| p.exists())
 }
 
-/// Downloads the .deb and installs it through pkexec (the desktop asks for the password).
-fn install(url: &str, version: &str) {
-    let dir = match tempdir() {
+/// Downloads the .deb, checks it against the SHA-256 GitHub recorded for it, and
+/// installs it through pkexec (the desktop asks for the password).
+fn install(asset: &Asset, version: &str, pkexec: &Path) {
+    let dir = match tempfile::Builder::new().prefix("snapmark-update-").tempdir() {
         Ok(d) => d,
         Err(e) => return platform::report_error("Couldn't download the update", &e),
     };
-    let deb = dir.join(DEB_ASSET);
-    let result = download(url, &deb).and_then(|()| {
+    let deb = dir.path().join(DEB_ASSET);
+    let result = download(&asset.browser_download_url, &deb).and_then(|sha256| {
+        match asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
+            Some(want) if want.eq_ignore_ascii_case(&sha256) => {}
+            Some(_) => return Err(std::io::Error::other("the download doesn't match the release (checksum differs)")),
+            None => return Err(std::io::Error::other("the release has no checksum for the package")),
+        }
         // apt reads the file as its own sandbox user, so it must be world-readable.
-        set_mode(&dir, 0o755)?;
+        set_mode(dir.path(), 0o755)?;
         set_mode(&deb, 0o644)?;
-        let status = Command::new("pkexec").args(["apt-get", "install", "-y"]).arg(&deb).status()?;
+        let status = Command::new(pkexec)
+            .args(["apt-get", "install", "-y", "-o", "DPkg::Lock::Timeout=120"])
+            .arg(&deb)
+            .status()?;
         match status.code() {
             Some(0) => Ok(()),
             // pkexec: 126 = the password dialog was dismissed, 127 = not authorized.
@@ -170,7 +194,7 @@ fn install(url: &str, version: &str) {
             _ => Err(std::io::Error::other(format!("apt-get failed ({status})"))),
         }
     });
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(dir);
     match result {
         Ok(()) => platform::notify(
             "Snapmark updated",
@@ -181,20 +205,26 @@ fn install(url: &str, version: &str) {
     }
 }
 
-fn download(url: &str, to: &Path) -> std::io::Result<()> {
-    let mut response = agent().get(url).call().map_err(std::io::Error::other)?;
+/// Saves `url` to `to` and returns its SHA-256 in hex.
+fn download(url: &str, to: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let mut response = agent(Duration::from_secs(10 * 60)).get(url).call().map_err(std::io::Error::other)?;
     let mut file = std::fs::File::create(to)?;
     // The .deb is a few MB; the default 10 MB body limit would be too close for comfort.
     let mut body = response.body_mut().with_config().limit(200 * 1024 * 1024).reader();
-    std::io::copy(&mut body, &mut file)?;
-    file.sync_all()
-}
-
-fn tempdir() -> std::io::Result<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("snapmark-update-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir)?;
-    Ok(dir)
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = body.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n])?;
+    }
+    file.sync_all()?;
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
@@ -271,10 +301,12 @@ mod tests {
     fn release_json() {
         let r: Release = serde_json::from_str(
             r#"{"tag_name":"v0.3.0","html_url":"https://example.com/r","assets":[
-                {"name":"snapmark-linux-amd64.deb","browser_download_url":"https://example.com/d","size":1}]}"#,
+                {"name":"snapmark-linux-amd64.deb","browser_download_url":"https://example.com/d","size":1,
+                 "digest":"sha256:ab"}]}"#,
         )
         .unwrap();
         assert_eq!(r.tag_name, "v0.3.0");
         assert_eq!(r.assets[0].name, DEB_ASSET);
+        assert_eq!(r.assets[0].digest.as_deref(), Some("sha256:ab"));
     }
 }

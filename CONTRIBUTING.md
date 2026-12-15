@@ -64,5 +64,6 @@ Bump `version` in `Cargo.toml`, add a section to `CHANGELOG.md`, then push a tag
 `v0.3.0`. The *Release* workflow builds both platforms and publishes the `.deb` and the
 macOS app, plus `appcast.xml`, the Sparkle feed that installed Mac copies update from
 (needs the `SPARKLE_ED_PRIVATE_KEY` secret; see [macos/README.md](macos/README.md)). The
-tag must be `v` plus the `Cargo.toml` version: the Mac build stops otherwise. Linux copies
+tag must be `v` plus the `Cargo.toml` version, and `CHANGELOG.md` needs a `## <version>`
+section (it becomes the Mac release notes): `macos/appcast.sh` stops otherwise. Linux copies
 find the release through GitHub's API (`src/updates.rs`).

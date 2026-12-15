@@ -7,29 +7,16 @@
 #                              signed with that certificate: a stable identity, so the
 #                              Screen Recording permission survives updates
 #
-#   RELEASE_TAG=v1.2.3 SPARKLE_ED_PRIVATE_KEY=... macos/bundle.sh
-#                              also writes dist/appcast.xml, the signed update feed
-#                              that release.yml publishes with the disk image
-#
-# Output: dist/Snapmark.app and dist/Snapmark-macos.dmg (and dist/appcast.xml)
+# Output: dist/Snapmark.app and dist/Snapmark-macos.dmg. For a release, macos/appcast.sh
+# then writes the update feed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 ID=dev.snapmark.Snapmark
 
-# Sparkle, the updater (src/platform/macos/updater.rs). Pinned: bump both lines together.
-SPARKLE_VERSION=2.10.1
-SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
-SPARKLE=target/sparkle-$SPARKLE_VERSION
-if [ ! -d "$SPARKLE/Sparkle.framework" ]; then
-  rm -rf "$SPARKLE" && mkdir -p "$SPARKLE"
-  curl -fsSL -o "$SPARKLE.tar.xz" \
-    "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
-  echo "$SPARKLE_SHA256  $SPARKLE.tar.xz" | shasum -a 256 -c -
-  tar -xJf "$SPARKLE.tar.xz" -C "$SPARKLE"
-  rm "$SPARKLE.tar.xz"
-fi
+# Sparkle, the updater (src/platform/macos/updater.rs): fetched once into target/.
+source macos/sparkle.sh
 
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
   rustup target add "$t" >/dev/null
@@ -86,22 +73,3 @@ for try in 1 2 3; do
 done
 hdiutil verify dist/Snapmark-macos.dmg
 echo "dist/Snapmark-macos.dmg"
-
-# Sparkle's update feed: one item, the disk image as it will be published under the tag,
-# with its EdDSA signature and this version's CHANGELOG section as release notes.
-if [ -n "${RELEASE_TAG:-}" ] && [ -n "${SPARKLE_ED_PRIVATE_KEY:-}" ]; then
-  if [ "$RELEASE_TAG" != "v$VERSION" ]; then
-    echo "error: tag $RELEASE_TAG doesn't match Cargo.toml's version $VERSION" >&2
-    exit 1
-  fi
-  FEED=$(mktemp -d)
-  cp dist/Snapmark-macos.dmg "$FEED/"
-  awk -v v="$VERSION" '/^## / { on = ($2 == v); next } on' CHANGELOG.md \
-    > "$FEED/Snapmark-macos.md"
-  printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$SPARKLE/bin/generate_appcast" --ed-key-file - \
-    --download-url-prefix "https://github.com/other-max/snapmark/releases/download/$RELEASE_TAG/" \
-    --embed-release-notes -o "$PWD/dist/appcast.xml" "$FEED"
-  rm -rf "$FEED"
-  grep -q 'sparkle:edSignature' dist/appcast.xml
-  cat dist/appcast.xml
-fi

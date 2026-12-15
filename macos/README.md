@@ -31,9 +31,10 @@ button (the same note appears on first launch), so you can always stop it, for e
 ## Updates
 
 Snapmark checks for a new version once a day using [Sparkle](https://sparkle-project.org),
-the updater most Mac apps outside the App Store use. When there is one, a notification
-says so and the menu item becomes *Install Update…*: choose it to see what changed and
-install. Snapmark then quits, replaces itself and starts again. *Check for Updates…* in the
+the updater most Mac apps outside the App Store use. When there is one, Sparkle shows
+what changed with an *Install Update* button. If you're busy in another app it waits
+behind it instead: a notification says so and the menu item becomes *Install Update
+x.y.z…*, which brings it forward. Snapmark then quits, replaces itself and starts again. *Check for Updates…* in the
 menu checks right away. To turn the daily check off, run
 `defaults write dev.snapmark.Snapmark SUEnableAutomaticChecks -bool false`.
 

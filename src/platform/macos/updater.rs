@@ -16,7 +16,7 @@
 //! Sparkle shows it behind the other apps; this module adds a notification and renames
 //! the menu item to "Install Update…", which brings it to the front.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::Command;
 
 use objc2::rc::{Allocated, Retained};
@@ -38,6 +38,8 @@ thread_local! {
     static UPDATER: RefCell<Option<(Retained<AnyObject>, Retained<Delegate>)>> = const { RefCell::new(None) };
     /// The menu's "Check for Updates…" item, renamed while an update is waiting.
     static MENU_ITEM: RefCell<Option<MenuItem>> = const { RefCell::new(None) };
+    /// Sparkle is about to show a scheduled update in front of the other apps.
+    static IN_FOCUS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Loads Sparkle and starts its daily check. Call once the app has finished launching.
@@ -121,7 +123,15 @@ define_class!(
 
         /// A scheduled check found an update. Sparkle shows it in front only when it
         /// thinks that's welcome (just after launch, or after the Mac sat idle);
-        /// otherwise it goes behind the other apps and the reminders below point to it.
+        /// otherwise it goes behind the other apps. Sparkle still shows it either way.
+        #[unsafe(method(standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:))]
+        fn should_handle_scheduled(&self, _update: &AnyObject, immediate_focus: bool) -> bool {
+            IN_FOCUS.with(|f| f.set(immediate_focus));
+            true
+        }
+
+        /// An update is about to be shown. When it goes behind the other apps, the
+        /// notification and the renamed menu item point to it.
         #[unsafe(method(standardUserDriverWillHandleShowingUpdate:forUpdate:state:))]
         fn will_show_update(&self, _handled: bool, update: &AnyObject, state: &AnyObject) {
             // SAFETY: SPUUserUpdateState.userInitiated and SUAppcastItem.displayVersionString.
@@ -129,7 +139,7 @@ define_class!(
             let version: Option<Retained<NSString>> = unsafe { msg_send![update, displayVersionString] };
             let version = version.map(|v| v.to_string()).unwrap_or_default();
             set_label(&format!("Install Update {version}…"));
-            if !user_initiated {
+            if !user_initiated && !IN_FOCUS.with(Cell::get) {
                 clipboard::notify(
                     "Snapmark update available",
                     &format!("Version {version} is ready. Choose Install Update… in Snapmark's menu-bar menu."),
