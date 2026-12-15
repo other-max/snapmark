@@ -95,12 +95,12 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install (macOS)
 
-Download `Snapmark-macos.zip` from the latest
-[release](https://github.com/other-max/snapmark/releases), unzip, and move `Snapmark.app` to
-`/Applications` (or `~/Applications` without admin rights). No Homebrew or Xcode needed.
+Download `Snapmark-macos.dmg` from the latest
+[release](https://github.com/other-max/snapmark/releases), open it, and drag `Snapmark.app`
+onto the Applications shortcut beside it (or into `~/Applications` without admin rights). No Homebrew or Xcode needed.
 See [macos/README.md](macos/README.md) for first-run steps, permissions and signing.
 
-On macOS Snapmark lives in the menu bar. **⌘⇧2** starts a capture (change it with
+On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
 `hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
 ## Configuration

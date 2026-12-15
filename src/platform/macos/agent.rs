@@ -5,16 +5,22 @@
 //! (`snapmark --shot`): the overlay's event loop can only start once per process, and a
 //! crash in the editor never takes the hotkey down with it.
 
+use std::cell::{Cell, RefCell};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+};
+use objc2_foundation::{NSNotification, NSString, NSUserDefaults};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIconBuilder};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use super::{capture, clipboard};
 use crate::config::Config;
@@ -91,11 +97,11 @@ pub fn run(config: &Config) {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
     let spec = config.hotkey.clone().unwrap_or_else(|| DEFAULT_HOTKEY.into());
-    let hotkey: Option<HotKey> = match spec.parse() {
-        Ok(h) => Some(h),
+    let (spec, hotkey): (String, Option<HotKey>) = match spec.parse() {
+        Ok(h) => (spec, Some(h)),
         Err(e) => {
             clipboard::notify("Bad hotkey in config", &format!("{spec}: {e}"));
-            DEFAULT_HOTKEY.parse().ok()
+            (DEFAULT_HOTKEY.into(), DEFAULT_HOTKEY.parse().ok())
         }
     };
     let manager = GlobalHotKeyManager::new().unwrap_or_else(|e| fail("Snapmark can't watch for its shortcut", &e));
@@ -112,7 +118,13 @@ pub fn run(config: &Config) {
         }
     }
 
-    let shot_item = MenuItem::new(format!("Take screenshot   {}", pretty(&spec)), true, None);
+    // What to tell people to press: only a shortcut that actually registered.
+    let shortcut = hotkey_id.map(|_| pretty(&spec));
+    let shot_label = match &shortcut {
+        Some(k) => format!("Take screenshot   {k}"),
+        None => "Take screenshot".into(),
+    };
+    let shot_item = MenuItem::new(shot_label, true, None);
     let settings_item = MenuItem::new("Screen Recording settings…", true, None);
     let config_item = MenuItem::new("Open config file", true, None);
     let quit_item = MenuItem::new("Quit Snapmark", true, None);
@@ -125,17 +137,22 @@ pub fn run(config: &Config) {
         &PredefinedMenuItem::separator(),
         &quit_item,
     ]);
-    let _tray = TrayIconBuilder::new()
-        .with_icon_templated(tray_icon())
-        .with_tooltip("Snapmark")
-        .with_menu(Box::new(menu))
-        .build()
-        .unwrap_or_else(|e| fail("Snapmark can't add its menu-bar icon", &e));
-
-    // Ask for Screen Recording up front, so the first shortcut press just works.
-    if !capture::has_permission() {
-        capture::request_permission();
-    }
+    // The status item may only be made once the run loop is going (tray-icon's rule on
+    // macOS): before that it can fail to show. The delegate makes it on launch.
+    SETUP.with(|s| {
+        *s.borrow_mut() = Some(Box::new(move || {
+            let tray = TrayIconBuilder::new()
+                .with_icon_templated(tray_icon())
+                .with_tooltip("Snapmark")
+                .with_menu(Box::new(menu))
+                .build()
+                .unwrap_or_else(|e| fail("Snapmark can't add its menu-bar icon", &e));
+            TRAY.with(|t| *t.borrow_mut() = Some(tray));
+        }));
+    });
+    SHORTCUT.with(|s| *s.borrow_mut() = shortcut);
+    let delegate = AppDelegate::new(mtm);
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     // Both handlers run on the main thread as AppKit delivers the events; anything slow
     // goes to a thread of its own.
@@ -143,7 +160,8 @@ pub fn run(config: &Config) {
     {
         let running = running.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
-            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed {
+            // Not while the "running" note is up: the capture would freeze it on screen.
+            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed && !ALERT_OPEN.with(Cell::get) {
                 shoot(&running);
             }
         }));
@@ -167,6 +185,95 @@ pub fn run(config: &Config) {
         }
     })));
     app.run();
+    drop(delegate);
+}
+
+thread_local! {
+    /// Builds the menu-bar icon; run once the app has finished launching.
+    static SETUP: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
+    /// Kept alive here: dropping it removes the icon.
+    static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+    /// The capture shortcut as the menu shows it, e.g. "⌘⇧2"; None if it didn't register.
+    static SHORTCUT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The "running" note is on screen.
+    static ALERT_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+const WELCOMED_KEY: &str = "SnapmarkShownRunningNote";
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SnapmarkAppDelegate"]
+    struct AppDelegate;
+
+    unsafe impl NSObjectProtocol for AppDelegate {}
+
+    unsafe impl NSApplicationDelegate for AppDelegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _note: &NSNotification) {
+            if let Some(setup) = SETUP.with(|s| s.borrow_mut().take()) {
+                setup();
+            }
+            // Ask for Screen Recording up front, so the first shortcut press just works.
+            if !capture::has_permission() {
+                capture::request_permission();
+            }
+            // A menu-bar app shows no window, so the first launch says where it went. An
+            // alert, not a notification: those can be silently switched off.
+            let defaults = NSUserDefaults::standardUserDefaults();
+            let key = NSString::from_str(WELCOMED_KEY);
+            if !defaults.boolForKey(&key) {
+                defaults.setBool_forKey(true, &key);
+                show_running_alert(self.mtm());
+            }
+        }
+
+        /// Opening the app while it's already running (Finder, Spotlight, Launchpad).
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _app: &NSApplication, _visible: bool) -> bool {
+            show_running_alert(self.mtm());
+            false
+        }
+    }
+);
+
+impl AppDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// "Snapmark is running" with a way out: the menu-bar icon can be hidden (by the notch, or
+/// a full menu bar), and a running app can't be moved to the Trash.
+fn show_running_alert(mtm: MainThreadMarker) {
+    if ALERT_OPEN.with(|a| a.replace(true)) {
+        return;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    let how = match SHORTCUT.with(|s| s.borrow().clone()) {
+        Some(k) => format!("Press {k} to take a screenshot."),
+        None => "Its shortcut isn't working (see the notification); use Take screenshot in its menu.".into(),
+    };
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str("Snapmark is running"));
+    alert.setInformativeText(&NSString::from_str(&format!(
+        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow. \
+         If you can't see it there, the menu bar may be too full and macOS hides it behind \
+         the camera notch. Open Snapmark again any time to get back here."
+    )));
+    alert.addButtonWithTitle(&NSString::from_str("OK"));
+    alert.addButtonWithTitle(&NSString::from_str("Quit Snapmark"));
+    let quit = alert.runModal() == NSAlertSecondButtonReturn;
+    ALERT_OPEN.with(|a| a.set(false));
+    if quit {
+        std::process::exit(0);
+    }
+    // Give focus back to the app that had it.
+    app.hide(None);
 }
 
 /// Opens the config file in the default text editor, creating it from the commented

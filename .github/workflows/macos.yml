@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Snapmark-macos
-          path: dist/Snapmark-macos.zip
+          path: dist/Snapmark-macos.dmg
 
       - uses: actions/upload-artifact@v4
         with:

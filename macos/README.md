@@ -9,10 +9,12 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
 
 ## Install
 
-1. Download `Snapmark-macos.zip` from the latest
+1. Download `Snapmark-macos.dmg` from the latest
    [release](https://github.com/other-max/snapmark/releases) (or, for a build of the latest
-   code, the `Snapmark-macos` artifact of the newest *macOS* run under the *Actions* tab).
-2. Unzip it and drag `Snapmark.app` into `/Applications`.
+   code, the `Snapmark-macos` artifact of the newest *macOS* run under the *Actions* tab,
+   which GitHub wraps in a zip: unzip it to get the .dmg).
+2. Open it and drag `Snapmark.app` onto the *Applications* shortcut in the same window.
+   Then eject the disk image. Run the copy in Applications, not the one in the disk image.
 3. Double-click it. macOS says it can't verify the developer: click **Done**, then open
    **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
    the Snapmark message. Confirm with your password. This is needed once per download.
@@ -20,6 +22,11 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
    Snapmark under *Screen & System Audio Recording*, then quit Snapmark from its
    menu-bar icon and open it again (macOS only applies the permission after a restart).
 5. Press **⌘⇧2**.
+
+Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow; on a
+MacBook with a full menu bar, macOS can hide it behind the camera notch. Opening Snapmark
+again while it runs (Finder, Spotlight, Launchpad) shows a note with a **Quit Snapmark**
+button (the same note appears on first launch), so you can always stop it, for example to move it to the Trash.
 
 To start it at login: System Settings → General → Login Items → add Snapmark.
 

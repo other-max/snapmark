@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (2026-12-15)
+
+- macOS: the capture overlay works. It opened as an ordinary black window with a title bar
+  that took no input, because libcosmic's multi-window support was off in the macOS build.
+- macOS: shipped as a disk image (`Snapmark-macos.dmg`) to drag into Applications,
+  instead of a zip.
+- macOS: the menu-bar icon is created once the app has launched, so it reliably appears.
+  Opening Snapmark while it runs, and its first launch, show where it is and a Quit
+  button.
+- Releases: the Linux package no longer waits for the macOS build.
+
 ## 0.2.0 (2026-12-14)
 
 First public release.
