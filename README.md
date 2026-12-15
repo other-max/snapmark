@@ -1,7 +1,7 @@
 # snapmark
 
 Region screenshots with in-place annotation, for Wayland desktops (built on COSMIC, Pop!_OS 24.04)
-and macOS 14+.
+and macOS 14+, with an experimental Windows build.
 
 Press your shortcut: every monitor freezes and dims. Drag a region, annotate right on
 top of it, press Enter. The result is saved as a timestamped PNG with a soft,
@@ -15,8 +15,9 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 |---|---|
 | COSMIC (Pop!_OS 24.04 and later) | Supported; this is where it's used daily. |
 | macOS 14 (Sonoma) or later | Supported; Apple Silicon and Intel. |
+| Windows 10 (1703+) and 11, 64-bit | **Experimental**: builds and passes tests in CI, not yet tried on a real Windows machine. See [windows/README.md](windows/README.md). |
 | Other Wayland compositors | Needs `ext-image-copy-capture-v1` and `wlr-layer-shell` (wlroots-based compositors such as Sway may work; untested). |
-| GNOME, KDE Plasma, X11, Windows | Not supported: they lack the capture protocol. Snapmark shows a "Capture failed" notification. |
+| GNOME, KDE Plasma, X11 | Not supported: they lack the capture protocol. Snapmark shows a "Capture failed" notification. |
 
 HiDPI and fractional scaling are supported: a region on a 200% or Retina monitor is saved at
 the full resolution the desktop draws it at. Rotated monitors are not supported yet.
@@ -103,11 +104,21 @@ See [macos/README.md](macos/README.md) for first-run steps, permissions and sign
 On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
 `hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
+## Install (Windows, experimental)
+
+**Not yet tested on a real Windows machine.** Download `Snapmark-windows-x64.exe` from the
+latest [release](https://github.com/other-max/snapmark/releases) and run it; it needs no
+installer. It isn't code-signed, so SmartScreen asks first (**More info → Run anyway**).
+Snapmark then sits in the notification area by the clock: **Ctrl+Shift+2** or a click on
+its icon starts a capture. See [windows/README.md](windows/README.md) for details, and
+please report what works and what doesn't.
+
 ## Configuration
 
-Settings live in `~/.config/snapmark/config.toml`; every one is optional.
+Settings live in `~/.config/snapmark/config.toml` (on Windows
+`%APPDATA%\snapmark\config.toml`); every one is optional.
 [config.example.toml](config.example.toml) lists them all with their defaults: where
-screenshots are saved, left-handed keys, the macOS shortcut, your own keys, and the shadow.
+screenshots are saved, left-handed keys, the macOS and Windows shortcut, your own keys, and the shadow.
 `SNAPMARK_DIR` overrides the save folder. A setting Snapmark doesn't know is reported in a
 notification, so typos don't fail silently.
 
@@ -117,9 +128,9 @@ gives the image, and the path sits one entry back in your clipboard history.
 ## How it works
 
 - Capture: `ext-image-copy-capture-v1` directly on Wayland (no portal round-trip, about
-  80 ms for three 1440p monitors); ScreenCaptureKit on macOS.
+  80 ms for three 1440p monitors); ScreenCaptureKit on macOS; GDI on Windows.
 - Overlay: one layer-shell surface per monitor via libcosmic (one borderless window per
-  display on macOS).
+  display on macOS and Windows).
 - Rendering: tiny-skia and cosmic-text; the same renderer draws the on-screen view and the
   export, so they always match.
 - Clipboard: built in. On Wayland a background `snapmark --serve-clipboard` process keeps

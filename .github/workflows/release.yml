@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.3.0: both platforms build, and each adds its file to the release.
+# Push a tag like v0.3.0: every platform builds, and each adds its file to the release.
 on:
   push:
     tags: ["v*"]
@@ -18,8 +18,11 @@ jobs:
     uses: ./.github/workflows/macos.yml
     secrets: inherit
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+
   # Each platform publishes on its own, so a slow or failed build on one never holds
-  # back the other. Whichever job comes first creates the release; if both try at once,
+  # back the others. Whichever job comes first creates the release; if two try at once,
   # the loser finds the winner's.
   publish-linux:
     needs: linux
@@ -39,7 +42,7 @@ jobs:
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
+                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
@@ -64,9 +67,34 @@ jobs:
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
+                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
           ensure_release
           gh release upload "$TAG" dist/Snapmark-macos.dmg --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-windows:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Snapmark-windows
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ensure_release() {
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+              gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          }
+          ls -l dist
+          ensure_release
+          gh release upload "$TAG" dist/Snapmark-windows-x64.exe --repo "$GITHUB_REPOSITORY" --clobber

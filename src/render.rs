@@ -10,7 +10,9 @@ use crate::model::{self, Obj, P, Rgb, p};
 
 #[cfg(target_os = "macos")]
 const EMOJI_FONT: &str = "Apple Color Emoji";
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+const EMOJI_FONT: &str = "Segoe UI Emoji";
+#[cfg(target_os = "linux")]
 const EMOJI_FONT: &str = "Noto Color Emoji";
 
 pub struct Renderer {

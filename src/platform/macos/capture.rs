@@ -120,6 +120,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             rgba,
             pos: Some((b.origin.x as f32, b.origin.y as f32)),
             scale: Some(scale as f32),
+            pixel_pos: None,
         });
     }
     if out.is_empty() {

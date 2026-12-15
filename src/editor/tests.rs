@@ -16,6 +16,7 @@ fn editor() -> Editor {
         rgba: vec![128; 400 * 300 * 4],
         pos: Some((0.0, 0.0)),
         scale: Some(1.0),
+        pixel_pos: None,
     };
     let (keys, _) = Keymap::new(false, &BTreeMap::new());
     let flags = Flags { images: vec![image], outcome: Default::default(), keys };

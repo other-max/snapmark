@@ -1,0 +1,61 @@
+name: Windows (experimental)
+
+# Builds and tests the Windows port. Nobody has tried it on a real Windows machine yet,
+# so treat the build as experimental. It is not code-signed: Windows SmartScreen warns
+# about an unknown publisher on first run (see windows/README.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # release.yml calls this for a v* tag and publishes the .exe.
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test
+
+      - name: Render test card
+        run: cargo run --release --example render_test -- render-test-windows.png
+
+      - name: Build snapmark.exe
+        run: |
+          cargo build --release
+          mkdir -p dist
+          cp target/release/snapmark.exe dist/Snapmark-windows-x64.exe
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Snapmark-windows
+          path: dist/Snapmark-windows-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-test-windows
+          path: render-test-windows.png

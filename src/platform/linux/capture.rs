@@ -143,6 +143,7 @@ pub fn capture_all() -> Result<Vec<OutputImage>, String> {
             rgba,
             pos: None,
             scale: None,
+            pixel_pos: None,
         });
     }
     for (src, session) in sessions {

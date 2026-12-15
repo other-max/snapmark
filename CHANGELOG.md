@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Windows 10/11 (**experimental**, not yet tested on real Windows): a tray app with a global
+  shortcut (default Ctrl+Shift+2) and the same editor. Built by CI as an unsigned
+  `Snapmark-windows-x64.exe`; see windows/README.md.
+
 ## 0.2.1 (2026-12-15)
 
 - macOS: the capture overlay works. It opened as an ordinary black window with a title bar

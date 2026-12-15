@@ -4,9 +4,9 @@ version = "0.2.1"
 edition = "2024"
 rust-version = "1.85"
 readme = "README.md"
-keywords = ["screenshot", "annotation", "wayland", "cosmic", "macos"]
+keywords = ["screenshot", "annotation", "wayland", "macos", "windows"]
 categories = ["multimedia::images"]
-description = "Region screenshots with in-place annotation (COSMIC desktop and macOS)"
+description = "Region screenshots with in-place annotation (COSMIC desktop, macOS, experimental Windows)"
 license = "MIT"
 repository = "https://github.com/other-max/snapmark"
 
@@ -59,6 +59,34 @@ default-features = false
 # libcosmic runs a single ordinary window (title bar, no overlay) and ignores ours.
 # On Linux the "wayland" feature turns it on.
 features = ["tokio", "winit", "wgpu", "multi-window"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+clipboard-win = "5"
+notify-rust = "4"
+dirs = "6"
+global-hotkey = "0.11"
+tray-icon = "0.28"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic.git"
+rev = "b713738bb8d950d951d95b7b4b56da9839bffd73"
+default-features = false
+# multi-window: one borderless overlay window per monitor (see the macOS note above).
+features = ["tokio", "winit", "wgpu", "multi-window"]
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
 
 [profile.release]
 debug = false

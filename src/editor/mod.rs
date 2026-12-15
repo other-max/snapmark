@@ -1,5 +1,6 @@
 //! The in-place editor: a frozen, dimmed full-screen overlay on every monitor (one
-//! layer-shell surface each on Wayland, one borderless top-level window each on macOS).
+//! layer-shell surface each on Wayland, one borderless top-level window each on macOS
+//! and Windows).
 //! Drag a region, then annotate inside it; the region stays resizable.
 //!
 //! Coordinates are global desktop logical units throughout (points on macOS). Each
@@ -33,7 +34,7 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{IcedOutpu
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, get_layer_surface,
 };
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 use cosmic::iced::{Point, Size};
 use cosmic::iced::{Subscription, keyboard, window};
 use cosmic::widget;
@@ -517,14 +518,16 @@ impl Editor {
         })
     }
 
-    /// macOS: one borderless window per display, raised over the menu bar and Dock.
-    /// The display positions came with the capture, so the region can start right away.
-    #[cfg(target_os = "macos")]
+    /// macOS and Windows: one borderless window per display, raised over the menu bar
+    /// and Dock or the taskbar. The display positions came with the capture, so the
+    /// region can start right away.
+    #[cfg(not(target_os = "linux"))]
     fn open_windows(&mut self) -> Task<Msg> {
         self.base = None;
         self.refresh();
-        // Keyboard focus goes to the display under the pointer... which we can't ask for
-        // before a window exists, so the main display (listed first) takes it.
+        // The first display listed takes the keyboard: the main display on macOS (we
+        // can't ask for the pointer before a window exists), the one under the pointer
+        // on Windows.
         let mut tasks = Vec::new();
         for (i, s) in self.screens.iter_mut().enumerate() {
             let (x, y) = s.pos.unwrap_or((0.0, 0.0));
@@ -537,14 +540,25 @@ impl Editor {
                 transparent: false,
                 level: window::Level::AlwaysOnTop,
                 exit_on_close_request: false,
+                #[cfg(target_os = "windows")]
+                platform_specific: window::settings::PlatformSpecific {
+                    skip_taskbar: true,
+                    corner_preference: window::settings::platform::CornerPreference::DoNotRound,
+                    ..Default::default()
+                },
                 ..Default::default()
             });
             s.surface = Some(id);
             let key = i == 0;
+            #[cfg(target_os = "windows")]
+            let ((px, py), (pw, ph)) = (s.image.pixel_pos.unwrap_or_default(), (s.image.width, s.image.height));
             tasks.push(open.discard());
             tasks.push(
                 window::run_with_handle(id, move |handle| {
+                    #[cfg(target_os = "macos")]
                     crate::platform::macos::overlay::cover(handle.as_raw(), x, y, w, h, key);
+                    #[cfg(target_os = "windows")]
+                    crate::platform::windows::overlay::cover(handle.as_raw(), px, py, pw, ph, key);
                 })
                 .discard(),
             );
@@ -739,9 +753,9 @@ impl cosmic::Application for Editor {
         ed.load_prefs();
         #[cfg(debug_assertions)]
         ed.debug_region();
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         let task = ed.open_windows();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         let task = Task::none();
         (ed, task)
     }

@@ -144,6 +144,7 @@ mod tests {
             rgba: vec![v; (w * h * 4) as usize],
             pos: None,
             scale: None,
+            pixel_pos: None,
         }
     }
 

@@ -13,17 +13,17 @@ pub struct Config {
     pub save_dir: Option<String>,
     /// Mouse in the left hand: mirror the single-key shortcuts onto the right half.
     pub left_handed: bool,
-    /// macOS: global shortcut for a capture, e.g. "cmd+shift+2" (Linux binds it in the
-    /// desktop's keyboard settings instead).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// macOS and Windows: global shortcut for a capture, e.g. "cmd+shift+2" (Linux binds
+    /// it in the desktop's keyboard settings instead).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub hotkey: Option<String>,
     /// Rebinds single-key shortcuts: action name = key, e.g. `copy_save = "Space"`.
     pub keys: BTreeMap<String, String>,
     pub shadow: ShadowCfg,
 }
 
-/// Written by the macOS menu's "Open config file" when there is none yet.
-#[cfg(target_os = "macos")]
+/// Written by the macOS and Windows menus' "Open config file" when there is none yet.
+#[cfg(not(target_os = "linux"))]
 pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Every key the config file may hold, per table ("" = top level).
@@ -79,14 +79,17 @@ fn drop_invalid<T: serde::de::DeserializeOwned>(table: &mut toml::Table, prefix:
 }
 
 fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    PathBuf::from(std::env::var(var).unwrap_or_else(|_| ".".into()))
 }
 
+/// ~/.config/snapmark/config.toml; on Windows %APPDATA%\snapmark\config.toml.
 pub fn path() -> PathBuf {
-    std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join(".config"))
-        .join("snapmark/config.toml")
+    #[cfg(windows)]
+    let base = dirs::config_dir().unwrap_or_else(home);
+    #[cfg(not(windows))]
+    let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".config"));
+    base.join("snapmark").join("config.toml")
 }
 
 impl Config {
@@ -129,15 +132,19 @@ impl Config {
             return PathBuf::from(d);
         }
         match &self.save_dir {
-            Some(d) if d.starts_with("~/") => home().join(&d[2..]),
+            Some(d) if d.starts_with("~/") || d.starts_with("~\\") => home().join(&d[2..]),
             Some(d) => PathBuf::from(d),
+            #[cfg(windows)]
+            None => dirs::picture_dir().unwrap_or_else(|| home().join("Pictures")).join("Screenshots"),
+            #[cfg(not(windows))]
             None => home().join("Pictures/Screenshots"),
         }
     }
 }
 
 /// Remembered between captures: the colour and size last picked for each tool.
-/// Kept in $XDG_STATE_HOME/snapmark/state.toml (default ~/.local/state).
+/// Kept in $XDG_STATE_HOME/snapmark/state.toml (default ~/.local/state); on Windows in
+/// %LOCALAPPDATA%\snapmark\state.toml.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct State {
@@ -153,10 +160,11 @@ pub struct ToolPref {
 }
 
 pub fn state_path() -> PathBuf {
-    std::env::var("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join(".local/state"))
-        .join("snapmark/state.toml")
+    #[cfg(windows)]
+    let base = dirs::data_local_dir().unwrap_or_else(home);
+    #[cfg(not(windows))]
+    let base = std::env::var("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|_| home().join(".local/state"));
+    base.join("snapmark").join("state.toml")
 }
 
 impl State {

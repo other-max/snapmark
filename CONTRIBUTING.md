@@ -21,6 +21,10 @@ cargo install cargo-deb && cargo deb   # optional: a .deb in target/debian/
 `cargo build --release`, or `macos/bundle.sh` for a `Snapmark.app` (ad-hoc signed, or with your
 certificate when `SIGN_P12` is set).
 
+**Windows** (experimental): install Rust with the MSVC toolchain (rustup's default, which
+asks for the Visual Studio Build Tools), then `cargo build --release`. The result is
+`target\release\snapmark.exe`; `build.rs` embeds the icon from `windows/snapmark.ico`.
+
 ## Check your change
 
 CI runs these, so run them before you open a pull request:
@@ -45,7 +49,7 @@ few sample annotations already drawn.
 |---|---|
 | `src/main.rs` | Command line: `snapmark`, `--shot`, `--help`, `--version`. |
 | `src/lib.rs` | One capture from start to finish: capture, edit, then save and copy. |
-| `src/platform/` | Everything platform-specific: capture, clipboard, notifications (`linux/`, `macos/`, one interface in `mod.rs`). |
+| `src/platform/` | Everything platform-specific: capture, clipboard, notifications (`linux/`, `macos/`, `windows/`, one interface in `mod.rs`). `layout.rs` turns Windows' pixel monitor positions into logical ones. |
 | `src/editor/` | The overlay: state and rendering (`mod.rs`), mouse and keys (`input.rs`), toolbar and canvases (`view.rs`), tiles and cropping (`image.rs`). |
 | `src/model.rs` | Annotations and their geometry: hit tests, handles, arrow curves. |
 | `src/render.rs` | Draws annotations with tiny-skia and cosmic-text, for the screen and the export alike. |
@@ -61,5 +65,5 @@ pixels-per-unit scale, and the region is rendered at the highest scale it touche
 ## Releases
 
 Bump `version` in `Cargo.toml`, add a section to `CHANGELOG.md`, then push a tag such as
-`v0.3.0`. The *Release* workflow builds both platforms and publishes the `.deb` and the
-macOS app.
+`v0.3.0`. The *Release* workflow builds every platform and publishes the `.deb`, the
+macOS app and the experimental Windows `.exe`.
