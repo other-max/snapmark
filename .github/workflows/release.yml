@@ -18,8 +18,9 @@ jobs:
     uses: ./.github/workflows/macos.yml
     secrets: inherit
 
-  # Each platform publishes on its own, so a slow or missing macOS runner never holds
-  # back the Linux package. Whichever job comes first creates the release.
+  # Each platform publishes on its own, so a slow or failed build on one never holds
+  # back the other. Whichever job comes first creates the release; if both try at once,
+  # the loser finds the winner's.
   publish-linux:
     needs: linux
     runs-on: ubuntu-24.04
@@ -35,15 +36,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          ensure_release() {
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
+              gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          }
           ls -l dist
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
-              --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md."
+          ensure_release
           gh release upload "$TAG" dist/snapmark-linux-amd64.deb --repo "$GITHUB_REPOSITORY" --clobber
 
   publish-macos:
-    # After Linux, so the two never race to create the release.
-    needs: [macos, publish-linux]
+    needs: macos
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -57,5 +61,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          ensure_release() {
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" \
+                --notes "Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Changes: CHANGELOG.md." ||
+              gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          }
           ls -l dist
+          ensure_release
           gh release upload "$TAG" dist/Snapmark-macos.dmg --repo "$GITHUB_REPOSITORY" --clobber

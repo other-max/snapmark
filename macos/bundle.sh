@@ -42,9 +42,16 @@ codesign -d -r- "$APP"
 # The disk image opens as a window with the app beside an Applications shortcut, to drag
 # one onto the other.
 STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Snapmark.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname Snapmark -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov dist/Snapmark-macos.dmg
-rm -rf "$STAGE"
+# hdiutil now and then fails with "Resource busy" on CI machines; a retry clears it.
+for try in 1 2 3; do
+  if hdiutil create -volname Snapmark -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov dist/Snapmark-macos.dmg; then
+    break
+  fi
+  [ "$try" = 3 ] && exit 1
+  sleep 5
+done
 hdiutil verify dist/Snapmark-macos.dmg
 echo "dist/Snapmark-macos.dmg"

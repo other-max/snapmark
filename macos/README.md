@@ -11,7 +11,8 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
 
 1. Download `Snapmark-macos.dmg` from the latest
    [release](https://github.com/other-max/snapmark/releases) (or, for a build of the latest
-   code, the `Snapmark-macos` artifact of the newest *macOS* run under the *Actions* tab).
+   code, the `Snapmark-macos` artifact of the newest *macOS* run under the *Actions* tab,
+   which GitHub wraps in a zip: unzip it to get the .dmg).
 2. Open it and drag `Snapmark.app` onto the *Applications* shortcut in the same window.
    Then eject the disk image. Run the copy in Applications, not the one in the disk image.
 3. Double-click it. macOS says it can't verify the developer: click **Done**, then open
@@ -25,7 +26,7 @@ Requires macOS 14 (Sonoma) or later, Apple Silicon or Intel (the app is universa
 Snapmark has no window or Dock icon. Its menu-bar icon is a frame with an arrow; on a
 MacBook with a full menu bar, macOS can hide it behind the camera notch. Opening Snapmark
 again while it runs (Finder, Spotlight, Launchpad) shows a note with a **Quit Snapmark**
-button, so you can always stop it, for example to move it to the Trash.
+button (the same note appears on first launch), so you can always stop it, for example to move it to the Trash.
 
 To start it at login: System Settings → General → Login Items → add Snapmark.
 

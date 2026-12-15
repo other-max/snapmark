@@ -5,7 +5,7 @@
 //! (`snapmark --shot`): the overlay's event loop can only start once per process, and a
 //! crash in the editor never takes the hotkey down with it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -97,11 +97,11 @@ pub fn run(config: &Config) {
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
     let spec = config.hotkey.clone().unwrap_or_else(|| DEFAULT_HOTKEY.into());
-    let hotkey: Option<HotKey> = match spec.parse() {
-        Ok(h) => Some(h),
+    let (spec, hotkey): (String, Option<HotKey>) = match spec.parse() {
+        Ok(h) => (spec, Some(h)),
         Err(e) => {
             clipboard::notify("Bad hotkey in config", &format!("{spec}: {e}"));
-            DEFAULT_HOTKEY.parse().ok()
+            (DEFAULT_HOTKEY.into(), DEFAULT_HOTKEY.parse().ok())
         }
     };
     let manager = GlobalHotKeyManager::new().unwrap_or_else(|e| fail("Snapmark can't watch for its shortcut", &e));
@@ -118,7 +118,13 @@ pub fn run(config: &Config) {
         }
     }
 
-    let shot_item = MenuItem::new(format!("Take screenshot   {}", pretty(&spec)), true, None);
+    // What to tell people to press: only a shortcut that actually registered.
+    let shortcut = hotkey_id.map(|_| pretty(&spec));
+    let shot_label = match &shortcut {
+        Some(k) => format!("Take screenshot   {k}"),
+        None => "Take screenshot".into(),
+    };
+    let shot_item = MenuItem::new(shot_label, true, None);
     let settings_item = MenuItem::new("Screen Recording settings…", true, None);
     let config_item = MenuItem::new("Open config file", true, None);
     let quit_item = MenuItem::new("Quit Snapmark", true, None);
@@ -144,7 +150,7 @@ pub fn run(config: &Config) {
             TRAY.with(|t| *t.borrow_mut() = Some(tray));
         }));
     });
-    SHORTCUT.with(|s| *s.borrow_mut() = pretty(&spec));
+    SHORTCUT.with(|s| *s.borrow_mut() = shortcut);
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
@@ -154,7 +160,8 @@ pub fn run(config: &Config) {
     {
         let running = running.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
-            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed {
+            // Not while the "running" note is up: the capture would freeze it on screen.
+            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed && !ALERT_OPEN.with(Cell::get) {
                 shoot(&running);
             }
         }));
@@ -186,8 +193,10 @@ thread_local! {
     static SETUP: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
     /// Kept alive here: dropping it removes the icon.
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
-    /// The capture shortcut as the menu shows it, e.g. "⌘⇧2".
-    static SHORTCUT: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The capture shortcut as the menu shows it, e.g. "⌘⇧2"; None if it didn't register.
+    static SHORTCUT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The "running" note is on screen.
+    static ALERT_OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
 const WELCOMED_KEY: &str = "SnapmarkShownRunningNote";
@@ -210,16 +219,13 @@ define_class!(
             if !capture::has_permission() {
                 capture::request_permission();
             }
-            // A menu-bar app shows no window, so the first launch says where it went.
+            // A menu-bar app shows no window, so the first launch says where it went. An
+            // alert, not a notification: those can be silently switched off.
             let defaults = NSUserDefaults::standardUserDefaults();
             let key = NSString::from_str(WELCOMED_KEY);
             if !defaults.boolForKey(&key) {
                 defaults.setBool_forKey(true, &key);
-                let shortcut = SHORTCUT.with(|s| s.borrow().clone());
-                clipboard::notify(
-                    "Snapmark is running",
-                    &format!("Press {shortcut} to take a screenshot. It lives in the menu bar; open Snapmark again to quit it."),
-                );
+                show_running_alert(self.mtm());
             }
         }
 
@@ -242,22 +248,32 @@ impl AppDelegate {
 /// "Snapmark is running" with a way out: the menu-bar icon can be hidden (by the notch, or
 /// a full menu bar), and a running app can't be moved to the Trash.
 fn show_running_alert(mtm: MainThreadMarker) {
+    if ALERT_OPEN.with(|a| a.replace(true)) {
+        return;
+    }
     let app = NSApplication::sharedApplication(mtm);
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
-    let shortcut = SHORTCUT.with(|s| s.borrow().clone());
+    let how = match SHORTCUT.with(|s| s.borrow().clone()) {
+        Some(k) => format!("Press {k} to take a screenshot."),
+        None => "Its shortcut isn't working (see the notification); use Take screenshot in its menu.".into(),
+    };
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str("Snapmark is running"));
     alert.setInformativeText(&NSString::from_str(&format!(
-        "Press {shortcut} to take a screenshot.\n\nSnapmark has no window: it lives in the menu bar, as a \
-         frame with an arrow. If you can't see it there, the menu bar may be too full and macOS \
-         hides it behind the camera notch."
+        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow. \
+         If you can't see it there, the menu bar may be too full and macOS hides it behind \
+         the camera notch. Open Snapmark again any time to get back here."
     )));
     alert.addButtonWithTitle(&NSString::from_str("OK"));
     alert.addButtonWithTitle(&NSString::from_str("Quit Snapmark"));
-    if alert.runModal() == NSAlertSecondButtonReturn {
+    let quit = alert.runModal() == NSAlertSecondButtonReturn;
+    ALERT_OPEN.with(|a| a.set(false));
+    if quit {
         std::process::exit(0);
     }
+    // Give focus back to the app that had it.
+    app.hide(None);
 }
 
 /// Opens the config file in the default text editor, creating it from the commented
