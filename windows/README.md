@@ -31,14 +31,14 @@ the menu: open the screenshots folder, Settings…, Check for updates, quit.
 To start it when you sign in: press Win+R, type `shell:startup`, and put a shortcut to
 the .exe in the folder that opens.
 
-Screenshots are saved to `Pictures\Screenshots`.
+Screenshots are saved to `Pictures\Screenshots`. Notifications appear under the name
+*Windows PowerShell*: Windows only shows an app's own name for installed apps.
 
 **Updates.** Once a day Snapmark asks GitHub whether there's a newer release and, if so,
 says so in a notification. Tray icon → *Check for updates* checks now and opens the
 download page of a newer version: download it, quit Snapmark from the tray, and replace
 the old .exe with the new one. `check_for_updates = false` in the config turns the daily
-check off. The check only asks GitHub for the latest release; it sends nothing else. Notifications appear under the name
-*Windows PowerShell*: Windows only shows an app's own name for installed apps.
+check off. The check only asks GitHub for the latest release; it sends nothing else.
 
 ## Configuration
 

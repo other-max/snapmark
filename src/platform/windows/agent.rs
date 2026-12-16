@@ -74,14 +74,19 @@ struct Hotkey {
 }
 
 impl Hotkey {
-    /// Registers `spec` (None: the default) in place of the current shortcut. If it can't
-    /// be had, a notification says why and the tray icon still takes screenshots.
+    /// Registers `spec` (None: the default) in place of the current shortcut. A new one
+    /// that can't be had leaves the working one in place; a notification says why. With
+    /// none working, the tray icon still takes screenshots.
     fn set(&mut self, spec: Option<String>) {
         let mut spec = spec.unwrap_or_else(|| DEFAULT_HOTKEY.into());
         let wanted: HotKey = match spec.parse() {
             Ok(k) => k,
             Err(e) => {
                 notify("Bad hotkey in config", &format!("{spec}: {e}"), None);
+                // Keep a working shortcut; at startup, fall back to the default.
+                if self.current.is_some() {
+                    return;
+                }
                 spec = DEFAULT_HOTKEY.into();
                 DEFAULT_HOTKEY.parse().expect("default hotkey")
             }
@@ -89,25 +94,28 @@ impl Hotkey {
         if self.current == Some(wanted) {
             return;
         }
-        if let Some(old) = self.current.take() {
-            let _ = self.manager.unregister(old);
+        // The new one first: if another app holds it, the old one keeps working.
+        if let Err(e) = self.manager.register(wanted) {
+            let kept = match &self.shown {
+                Some(k) => format!(" Still using {k}."),
+                None => String::new(),
+            };
+            notify(
+                "Shortcut unavailable",
+                &format!("{} is taken by another app ({e}); choose another in Settings.{kept}", pretty(&spec)),
+                None,
+            );
+            if self.current.is_some() {
+                return;
+            }
+        } else {
+            if let Some(old) = self.current.replace(wanted) {
+                let _ = self.manager.unregister(old);
+            }
+            self.shown = Some(pretty(&spec));
         }
-        let shortcut = match self.manager.register(wanted) {
-            Ok(()) => {
-                self.current = Some(wanted);
-                Some(pretty(&spec))
-            }
-            Err(e) => {
-                notify(
-                    "Shortcut unavailable",
-                    &format!("{} is taken by another app; choose another in Settings: {e}", pretty(&spec)),
-                    None,
-                );
-                None
-            }
-        };
         *self.id.lock().unwrap_or_else(|e| e.into_inner()) = self.current.map(|k| k.id());
-        self.shown = shortcut.clone();
+        let shortcut = self.shown.clone();
         self.shot_item.set_text(match &shortcut {
             Some(k) => format!("Take screenshot\t{k}"),
             None => "Take screenshot".into(),
@@ -121,6 +129,9 @@ impl Hotkey {
 
 /// Posted to the message loop when the Settings window closes: reload the config.
 const RELOAD_CONFIG: u32 = WM_APP + 1;
+/// Set along with RELOAD_CONFIG: a modal loop (the open tray menu) swallows thread
+/// messages, so the loop also reloads on the next message of any kind.
+static RELOAD_PENDING: AtomicBool = AtomicBool::new(false);
 
 pub fn run(config: &Config) {
     super::dpi_aware();
@@ -217,12 +228,14 @@ pub fn run(config: &Config) {
 
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
-        if msg.hwnd.is_null() && msg.message == RELOAD_CONFIG {
+        if RELOAD_PENDING.swap(false, Ordering::Relaxed) {
             // A config that no longer parses keeps the shortcut that works.
             match Config::read() {
                 Ok(c) => hotkey.set(c.hotkey),
                 Err(e) => crate::platform::report_error("Problem in config.toml", &e),
             }
+        }
+        if msg.hwnd.is_null() && msg.message == RELOAD_CONFIG {
             continue;
         }
         unsafe {
@@ -273,6 +286,7 @@ fn open_settings(main_thread: u32) {
     std::thread::spawn(move || {
         let _ = child.wait();
         SETTINGS_OPEN.store(false, Ordering::Relaxed);
+        RELOAD_PENDING.store(true, Ordering::Relaxed);
         unsafe { PostThreadMessageW(main_thread, RELOAD_CONFIG, 0, 0) };
     });
 }

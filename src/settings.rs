@@ -226,12 +226,15 @@ impl Window {
     #[cfg(not(target_os = "linux"))]
     fn hotkey_section(&self) -> Element<'_, Msg> {
         use crate::platform::agent::DEFAULT_HOTKEY;
+        // On Windows "cmd" means the Windows key, and Win+Shift+2 is taken by the taskbar.
+        const EXAMPLES: &str =
+            if cfg!(windows) { "ctrl+alt+S, alt+shift+2, F13" } else { "cmd+shift+2, ctrl+alt+S, F13" };
         let space = cosmic::theme::spacing();
         let help = match parse_hotkey(&self.hotkey_text) {
             Ok(spec) if spec != self.saved.hotkey => "Press Enter to use it.".to_string(),
             Ok(_) => format!(
                 "Applies when this window closes. Leave empty for the default ({DEFAULT_HOTKEY}). \
-                 Examples: cmd+shift+2, ctrl+alt+S, F13."
+                 Examples: {EXAMPLES}."
             ),
             Err(e) => format!("Not saved: {e}"),
         };

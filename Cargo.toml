@@ -87,9 +87,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 clipboard-win = "5"
-# Update checks through Windows' own TLS (SChannel): the system's certificates, and no
-# C library to build.
-ureq = { version = "3", default-features = false, features = ["json", "native-tls"] }
+# Update checks through Windows' own TLS (SChannel) and proxy settings: the system's
+# certificates and proxy, as at work, and no C library to build.
+ureq = { version = "3", default-features = false, features = ["json", "native-tls-no-default", "win-system-proxy"] }
 notify-rust = "4"
 dirs = "6"
 
