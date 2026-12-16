@@ -1,7 +1,7 @@
 # snapmark
 
 Region screenshots with in-place annotation, for Wayland desktops (built on COSMIC, Pop!_OS 24.04)
-and macOS 14+, with an experimental Windows build.
+macOS 14+ and Windows 10/11.
 
 Press your shortcut: every monitor freezes and dims. Drag a region, annotate right on
 top of it, press Enter. The result is saved as a timestamped PNG with a soft,
@@ -15,7 +15,7 @@ transparent drop shadow (pastes cleanly into email) and copied to the clipboard.
 |---|---|
 | COSMIC (Pop!_OS 24.04 and later) | Supported; this is where it's used daily. |
 | macOS 14 (Sonoma) or later | Supported; Apple Silicon and Intel. |
-| Windows 10 (1703+) and 11, 64-bit | **Experimental**: builds and passes tests in CI, not yet tried on a real Windows machine. See [windows/README.md](windows/README.md). |
+| Windows 10 (1703+) and 11, 64-bit | Supported, newest: tested on one Windows setup so far. See [windows/README.md](windows/README.md). |
 | Other Wayland compositors | Needs `ext-image-copy-capture-v1` and `wlr-layer-shell` (wlroots-based compositors such as Sway may work; untested). |
 | GNOME, KDE Plasma, X11 | Not supported: they lack the capture protocol. Snapmark shows a "Capture failed" notification. |
 
@@ -104,9 +104,9 @@ See [macos/README.md](macos/README.md) for first-run steps, permissions and sign
 On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
 `hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
-## Install (Windows, experimental)
+## Install (Windows)
 
-**Not yet tested on a real Windows machine.** Download `Snapmark-windows-x64.exe` from the
+Download `Snapmark-windows-x64.exe` from the
 latest [release](https://github.com/other-max/snapmark/releases) and run it; it needs no
 installer. It isn't code-signed, so SmartScreen asks first (**More info → Run anyway**).
 Snapmark then sits in the notification area by the clock: **Ctrl+Shift+2** or a click on

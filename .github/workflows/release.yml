@@ -46,7 +46,7 @@ jobs:
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
-                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (unsigned, so SmartScreen asks once): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
@@ -74,7 +74,7 @@ jobs:
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
-                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (unsigned, so SmartScreen asks once): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist
@@ -102,7 +102,7 @@ jobs:
           ensure_release() {
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Snapmark $TAG" $PRE \
-                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (EXPERIMENTAL, not yet tested on real Windows, unsigned): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
+                --notes "${PRE:+Release candidate for testing, not the latest release. }Linux: amd64 .deb (see the README for the one-line install). macOS 14+: universal app in a disk image (see macos/README.md). Windows 10/11 (unsigned, so SmartScreen asks once): Snapmark-windows-x64.exe (see windows/README.md). Changes: CHANGELOG.md." ||
               gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           }
           ls -l dist

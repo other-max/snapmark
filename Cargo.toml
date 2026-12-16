@@ -6,7 +6,7 @@ rust-version = "1.85"
 readme = "README.md"
 keywords = ["screenshot", "annotation", "wayland", "macos", "windows"]
 categories = ["multimedia::images"]
-description = "Region screenshots with in-place annotation (COSMIC desktop, macOS, experimental Windows)"
+description = "Region screenshots with in-place annotation (COSMIC desktop, macOS, Windows)"
 license = "MIT"
 repository = "https://github.com/other-max/snapmark"
 

@@ -1,7 +1,6 @@
-name: Windows (experimental)
+name: Windows
 
-# Builds and tests the Windows port. Nobody has tried it on a real Windows machine yet,
-# so treat the build as experimental. It is not code-signed: Windows SmartScreen warns
+# Builds and tests the Windows app. It is not code-signed: Windows SmartScreen warns
 # about an unknown publisher on first run (see windows/README.md).
 
 on:

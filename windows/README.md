@@ -1,7 +1,6 @@
-# Snapmark on Windows (experimental)
+# Snapmark on Windows
 
-> **Experimental.** The Windows build compiles and passes its tests in CI, but nobody has
-> run it on a real Windows machine yet. Expect rough edges, and please
+> **New.** The Windows app has been tested on one setup so far. Please
 > [report what you find](https://github.com/other-max/snapmark/issues/new?template=bug.md),
 > including your Windows version and monitor setup (sizes and scaling).
 
@@ -16,7 +15,7 @@ Requires 64-bit Windows 10 (version 1703 or later) or Windows 11.
 
 1. Download `Snapmark-windows-x64.exe` from the latest
    [release](https://github.com/other-max/snapmark/releases) (or, for a build of the latest
-   code, the `Snapmark-windows` artifact of the newest *Windows (experimental)* run under
+   code, the `Snapmark-windows` artifact of the newest *Windows* run under
    the *Actions* tab, which GitHub wraps in a zip).
 2. Put it somewhere it can stay, for example a `Snapmark` folder in your user folder.
    It needs no installer and no admin rights.
@@ -52,7 +51,7 @@ Windows itself uses PrtScn and Win+Shift+S for its own screenshot tool, so pick 
 combination nothing else uses. If the shortcut is taken, a notification says so and the
 tray icon still works.
 
-## What to test
+## What to test (if you're helping test)
 
 - One monitor, then several, ideally with different scaling (for example a laptop at 150%
   next to an external monitor at 100%). The frozen overlay should cover each monitor

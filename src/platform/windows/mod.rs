@@ -1,7 +1,5 @@
-//! Windows backend (experimental): GDI screen capture, overlay windows, the clipboard,
+//! Windows backend: GDI screen capture, overlay windows, the clipboard,
 //! toast notifications, and the resident tray app that owns the global hotkey.
-//!
-//! Nobody has run this on a real Windows machine yet; CI only builds and unit-tests it.
 
 pub mod agent;
 mod capture;

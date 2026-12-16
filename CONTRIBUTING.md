@@ -21,7 +21,7 @@ cargo install cargo-deb && cargo deb   # optional: a .deb in target/debian/
 `cargo build --release`, or `macos/bundle.sh` for a `Snapmark.app` (ad-hoc signed, or with your
 certificate when `SIGN_P12` is set).
 
-**Windows** (experimental): install Rust with the MSVC toolchain (rustup's default, which
+**Windows**: install Rust with the MSVC toolchain (rustup's default, which
 asks for the Visual Studio Build Tools), then `cargo build --release`. The result is
 `target\release\snapmark.exe`; `build.rs` embeds the icon from `windows/snapmark.ico`.
 Build on Windows: a cross-build from Linux has no icon, and its tray app won't start.
@@ -67,6 +67,6 @@ pixels-per-unit scale, and the region is rendered at the highest scale it touche
 
 Bump `version` in `Cargo.toml`, add a section to `CHANGELOG.md`, then push a tag such as
 `v0.3.0`. The *Release* workflow builds every platform and publishes the `.deb`, the
-macOS app and the experimental Windows `.exe`. A tag with a suffix, such as `v0.3.0-rc.1`, publishes a
+macOS app and the Windows `.exe`. A tag with a suffix, such as `v0.3.0-rc.1`, publishes a
 prerelease for testers instead: it never becomes the "latest" release that the Linux
 install script downloads.
