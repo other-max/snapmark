@@ -5,12 +5,15 @@ pub mod agent;
 mod capture;
 mod clipboard;
 pub mod overlay;
+mod notify;
 mod updater;
 
 pub use capture::{capture_all, has_permission};
 pub use clipboard::{copy_png, copy_text, paste_text};
 
-/// A notification banner. macOS has no per-notification icon, so `icon` is ignored.
-pub fn notify(title: &str, body: &str, _icon: Option<&str>) {
-    clipboard::notify(title, body);
+/// A notification banner. macOS has no per-notification icon: an `icon` that is a file's
+/// path (a saved screenshot) becomes the banner's thumbnail, and clicking the banner shows
+/// the file in Finder; an icon name is ignored.
+pub fn notify(title: &str, body: &str, icon: Option<&str>) {
+    notify::notify(title, body, icon.map(std::path::Path::new).filter(|p| p.is_absolute()));
 }

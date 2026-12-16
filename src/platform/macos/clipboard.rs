@@ -1,6 +1,4 @@
-//! Clipboard and notifications on macOS.
-
-use std::process::{Command, Stdio};
+//! Clipboard on macOS.
 
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString};
 use objc2_foundation::{NSData, NSString};
@@ -33,15 +31,4 @@ pub fn copy_text(text: &str) -> std::io::Result<()> {
 pub fn paste_text() -> Option<String> {
     let pb = NSPasteboard::generalPasteboard();
     pb.stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string())
-}
-
-fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// A banner through osascript: needs no notification entitlement of our own.
-pub fn notify(title: &str, body: &str) {
-    let script = format!("display notification {} with title \"Snapmark\" subtitle {}", quote(body), quote(title));
-    let _ =
-        Command::new("/usr/bin/osascript").args(["-e", &script]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }

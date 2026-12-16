@@ -26,7 +26,6 @@ use objc2_app_kit::NSApplication;
 use objc2_foundation::{NSBundle, NSString};
 use tray_icon::menu::MenuItem;
 
-use super::clipboard;
 
 const RELEASES_URL: &str = "https://github.com/other-max/snapmark/releases/latest";
 
@@ -140,9 +139,10 @@ define_class!(
             let version = version.map(|v| v.to_string()).unwrap_or_default();
             set_label(&format!("Install Update {version}…"));
             if !user_initiated && !IN_FOCUS.with(Cell::get) {
-                clipboard::notify(
+                super::notify(
                     "Snapmark update available",
                     &format!("Version {version} is ready. Choose Install Update… in Snapmark's menu-bar menu."),
+                    None,
                 );
             }
         }

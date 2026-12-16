@@ -54,6 +54,7 @@ objc2-app-kit = "0.3"
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-screen-capture-kit = "0.3"
+objc2-user-notifications = "0.3"
 
 # macOS and Windows: a resident tray / menu-bar app with a global hotkey, and an overlay
 # made of ordinary borderless windows.

@@ -24,7 +24,7 @@ use objc2_foundation::{NSNotification, NSString, NSUserDefaults};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use super::{capture, clipboard, updater};
+use super::{capture, notify, updater};
 use crate::config::Config;
 
 pub const DEFAULT_HOTKEY: &str = "cmd+shift+2";
@@ -94,9 +94,10 @@ fn shoot(running: &Mutex<Option<Child>>) {
     if !capture::has_permission() {
         // Asks once; afterwards macOS only allows turning it on in System Settings.
         if !capture::request_permission() {
-            clipboard::notify(
+            super::notify(
                 "Screen Recording is off",
                 "Turn on Snapmark in System Settings → Privacy & Security → Screen & System Audio Recording.",
+                None,
             );
             open_screen_recording_settings();
             return;
@@ -155,6 +156,8 @@ pub fn run(config: &Config) {
     });
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // Before launch finishes, so a banner click that launched Snapmark is handled too.
+    notify::handle_clicks();
 
     // Both handlers run on the main thread as AppKit delivers the events; anything slow
     // goes to a thread of its own.
@@ -317,7 +320,7 @@ fn set_hotkey(spec: Option<String>) {
         let wanted: HotKey = match spec.parse() {
             Ok(k) => k,
             Err(e) => {
-                clipboard::notify("Bad hotkey in config", &format!("{spec}: {e}"));
+                super::notify("Bad hotkey in config", &format!("{spec}: {e}"), None);
                 spec = DEFAULT_HOTKEY.into();
                 DEFAULT_HOTKEY.parse().expect("default hotkey")
             }
@@ -332,9 +335,10 @@ fn set_hotkey(spec: Option<String>) {
         match h.manager.register(wanted) {
             Ok(()) => h.current = Some(wanted),
             Err(e) => {
-                clipboard::notify(
+                super::notify(
                     "Shortcut unavailable",
                     &format!("{spec} is taken by another app, or Snapmark is running twice: {e}"),
+                    None,
                 );
                 if old.is_some_and(|k| h.manager.register(k).is_ok()) {
                     h.current = old;

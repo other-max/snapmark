@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- macOS: notifications come from Snapmark itself, with its icon, instead of from Script
+  Editor. A saved screenshot's notification shows a thumbnail, and clicking it shows the
+  file in Finder. macOS asks once whether Snapmark may show notifications.
 - macOS: the disk image opens to a styled window, with the app, an arrow and the
   Applications shortcut laid out to drag across.
 - macOS: the menu-bar icon starts at the right end of the menu bar, next to the system
