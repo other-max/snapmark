@@ -58,11 +58,11 @@ objc2-user-notifications = "0.3"
 
 # macOS and Windows: a resident tray / menu-bar app with a global hotkey, and an overlay
 # made of ordinary borderless windows.
+dispatch2 = "0.3"
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 global-hotkey = "0.11"
 tray-icon = "0.28"
 raw-window-handle = "0.6"
-dispatch2 = "0.3"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
