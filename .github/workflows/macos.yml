@@ -12,13 +12,17 @@ on:
         required: false
       MACOS_SIGN_P12_PASSWORD:
         required: false
+      SPARKLE_ED_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26: on the macos-15 image, Xcode 26's actool crashes compiling the .icon
+    # (IBPlatformToolFailureException, AssetCatalogAgent closed the connection).
+    runs-on: macos-26
     env:
       # Optional. Without them the app is ad-hoc signed and macOS asks for Screen
       # Recording again after each update. See macos/README.md.
@@ -59,19 +63,76 @@ jobs:
           sudo cp apple-codesign-*/rcodesign /usr/local/bin/
           rcodesign --version
 
+      # The app icon for macOS 26+ needs Xcode 26's actool. Only actool uses it (via
+      # ICON_XCODE); the app itself still builds with the runner's default Xcode. Release
+      # Xcodes only: the image can also carry betas and release candidates.
+      - name: Find Xcode 26 for the app icon
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_2[6-9].*.app | grep -Ev 'beta|Release_Candidate' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then echo "No Xcode 26 or later on this runner" >&2; exit 1; fi
+          echo "Using $XCODE"
+          echo "ICON_XCODE=$XCODE" >> "$GITHUB_ENV"
+
       - name: Build Snapmark.app
         run: |
           if [ -n "$SIGN_P12_BASE64" ]; then
             echo "$SIGN_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/sign.p12"
             export SIGN_P12="$RUNNER_TEMP/sign.p12"
           fi
-          BUILD_NUMBER=${{ github.run_number }} macos/bundle.sh
+          REQUIRE_ICON=1 macos/bundle.sh
           rm -f "$RUNNER_TEMP/sign.p12"
+
+      # What Finder will draw for the app on this macOS: a gray tile here means the
+      # macOS 26 icon (Assets.car) isn't being used.
+      - name: Icon preview
+        run: |
+          xcrun assetutil --info dist/Snapmark.app/Contents/Resources/Assets.car | head -60 || true
+          plutil -p dist/Snapmark.app/Contents/Info.plist | grep -i icon
+          cat > "$RUNNER_TEMP/icon.swift" <<'SWIFT'
+          import AppKit
+          let side = 512
+          let img = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          img.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+          NSGraphicsContext.restoreGraphicsState()
+          try! rep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+          SWIFT
+          swift "$RUNNER_TEMP/icon.swift" "$PWD/dist/Snapmark.app" "$PWD/icon-preview-macos.png"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icon-preview-macos
+          path: icon-preview-macos.png
+
+      # A step of its own, so the build above never sees the key.
+      - name: Update feed (appcast.xml)
+        # Releases only: a prerelease tag (v1.2.3-rc.1) builds without a feed, so installed
+        # copies are never offered it.
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
+        env:
+          # Signs the feed. Without it the release still builds, but installed copies
+          # aren't offered it. See macos/README.md.
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SPARKLE_ED_PRIVATE_KEY" ]; then
+            echo "::warning::SPARKLE_ED_PRIVATE_KEY isn't set: no update feed for this release"
+            exit 0
+          fi
+          macos/appcast.sh "$GITHUB_REF_NAME"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Snapmark-macos
-          path: dist/Snapmark-macos.dmg
+          # appcast.xml exists only for a release built with the feed key.
+          path: |
+            dist/Snapmark-macos.dmg
+            dist/appcast.xml
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:

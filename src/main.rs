@@ -14,11 +14,15 @@ Usage:
                       macOS: start the menu-bar app that owns the capture shortcut.
                       Windows: start the tray app that owns the capture shortcut.
   snapmark --shot     Capture a region and annotate it (all platforms).
+  snapmark --settings Open the Settings window.
+  snapmark --check-updates
+                      Linux: look for a newer release and offer to install it.
+                      (macOS: Check for Updates… in the menu-bar menu.)
   snapmark --help     Show this help.
   snapmark --version  Show the version.
 
-Settings: ~/.config/snapmark/config.toml, on Windows %APPDATA%\\snapmark\\config.toml
-(see config.example.toml in the source).
+Settings: the Settings window, or ~/.config/snapmark/config.toml by hand (on Windows
+%APPDATA%\\snapmark\\config.toml; see config.example.toml in the source).
 ";
 
 fn main() {
@@ -34,6 +38,9 @@ fn main() {
         #[cfg(target_os = "linux")]
         Some("--serve-clipboard") => snapmark::platform::serve_clipboard(args.get(1).map_or("image/png", |s| s)),
         Some("--shot") => snapmark::shot(&load_config()),
+        Some("--settings") => snapmark::settings::run(),
+        #[cfg(target_os = "linux")]
+        Some("--check-updates") => snapmark::updates::check(args.get(1).is_some_and(|a| a == "--quiet")),
         #[cfg(target_os = "linux")]
         None => snapmark::shot(&load_config()),
         #[cfg(target_os = "macos")]

@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,13 +17,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSAlert, NSAlertSecondButtonReturn, NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy,
+    NSApplicationDelegate, NSRunningApplication,
 };
 use objc2_foundation::{NSNotification, NSString, NSUserDefaults};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-use super::{capture, clipboard};
+use super::{capture, clipboard, updater};
 use crate::config::Config;
 
 pub const DEFAULT_HOTKEY: &str = "cmd+shift+2";
@@ -64,6 +66,23 @@ fn tray_icon() -> Icon {
     Icon::from_rgba(crate::render::rgba_from_pixmap(&pm), n, n).expect("icon")
 }
 
+/// Names the menu-bar icon, so macOS remembers where it sits.
+const TRAY_NAME: &str = "Snapmark";
+
+/// Where a new menu-bar icon goes the first time: macOS adds it at the left end of the
+/// icons, which on a MacBook with a full menu bar is behind the camera notch, out of sight
+/// and out of reach. macOS keeps each named icon's place in the app's defaults as its
+/// distance from the right edge of the screen; seeding it puts Snapmark at the right end
+/// instead, next to the system icons. Only when no place is stored yet: once someone
+/// ⌘-drags the icon, macOS writes its new place here and that wins.
+fn seed_tray_position() {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = NSString::from_str(&format!("NSStatusItem Preferred Position {TRAY_NAME}"));
+    if defaults.objectForKey(&key).is_none() {
+        defaults.setDouble_forKey(0.0, &key);
+    }
+}
+
 /// Starts a capture unless one is already open.
 fn shoot(running: &Mutex<Option<Child>>) {
     let mut slot = running.lock().unwrap_or_else(|e| e.into_inner());
@@ -96,52 +115,36 @@ pub fn run(config: &Config) {
     // Menu-bar only: no Dock icon, no app menu.
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let spec = config.hotkey.clone().unwrap_or_else(|| DEFAULT_HOTKEY.into());
-    let (spec, hotkey): (String, Option<HotKey>) = match spec.parse() {
-        Ok(h) => (spec, Some(h)),
-        Err(e) => {
-            clipboard::notify("Bad hotkey in config", &format!("{spec}: {e}"));
-            (DEFAULT_HOTKEY.into(), DEFAULT_HOTKEY.parse().ok())
-        }
-    };
     let manager = GlobalHotKeyManager::new().unwrap_or_else(|e| fail("Snapmark can't watch for its shortcut", &e));
-    let mut hotkey_id = None;
-    if let Some(h) = hotkey {
-        match manager.register(h) {
-            Ok(()) => hotkey_id = Some(h.id()),
-            Err(e) => {
-                clipboard::notify(
-                    "Shortcut unavailable",
-                    &format!("{spec} is taken (is Snapmark already running?): {e}"),
-                );
-            }
-        }
-    }
-
-    // What to tell people to press: only a shortcut that actually registered.
-    let shortcut = hotkey_id.map(|_| pretty(&spec));
-    let shot_label = match &shortcut {
-        Some(k) => format!("Take screenshot   {k}"),
-        None => "Take screenshot".into(),
-    };
-    let shot_item = MenuItem::new(shot_label, true, None);
-    let settings_item = MenuItem::new("Screen Recording settings…", true, None);
-    let config_item = MenuItem::new("Open config file", true, None);
+    let shot_item = MenuItem::new("Take screenshot", true, None);
+    let update_item = MenuItem::new(updater::CHECK_LABEL, true, None);
+    let settings_item = MenuItem::new("Settings…", true, None);
+    let permission_item = MenuItem::new("Screen Recording settings…", true, None);
     let quit_item = MenuItem::new("Quit Snapmark", true, None);
     let menu = Menu::new();
     let _ = menu.append_items(&[
         &shot_item,
+        &update_item,
         &PredefinedMenuItem::separator(),
         &settings_item,
-        &config_item,
+        &permission_item,
         &PredefinedMenuItem::separator(),
         &quit_item,
     ]);
+    HOTKEY.with(|h| {
+        *h.borrow_mut() = Some(Hotkey { manager, current: None, applied: None, shot_item: shot_item.clone() })
+    });
+    set_hotkey(config.hotkey.clone());
     // The status item may only be made once the run loop is going (tray-icon's rule on
-    // macOS): before that it can fail to show. The delegate makes it on launch.
+    // macOS): before that it can fail to show. The delegate makes it on launch, and
+    // starts the updater then too.
+    let label_item = update_item.clone();
     SETUP.with(|s| {
         *s.borrow_mut() = Some(Box::new(move || {
+            seed_tray_position();
+            updater::start(mtm, label_item);
             let tray = TrayIconBuilder::new()
+                .with_autosave_name(TRAY_NAME)
                 .with_icon_templated(tray_icon())
                 .with_tooltip("Snapmark")
                 .with_menu(Box::new(menu))
@@ -150,7 +153,6 @@ pub fn run(config: &Config) {
             TRAY.with(|t| *t.borrow_mut() = Some(tray));
         }));
     });
-    SHORTCUT.with(|s| *s.borrow_mut() = shortcut);
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
@@ -161,13 +163,19 @@ pub fn run(config: &Config) {
         let running = running.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
             // Not while the "running" note is up: the capture would freeze it on screen.
-            if Some(ev.id) == hotkey_id && ev.state == HotKeyState::Pressed && !ALERT_OPEN.with(Cell::get) {
+            let current = HOTKEY_ID.load(Ordering::Relaxed);
+            if current != 0 && ev.id == current && ev.state == HotKeyState::Pressed && !ALERT_OPEN.with(Cell::get) {
                 shoot(&running);
             }
         }));
     }
-    let (shot_id, settings_id, config_id, quit_id) =
-        (shot_item.id().clone(), settings_item.id().clone(), config_item.id().clone(), quit_item.id().clone());
+    let (shot_id, update_id, settings_id, permission_id, quit_id) = (
+        shot_item.id().clone(),
+        update_item.id().clone(),
+        settings_item.id().clone(),
+        permission_item.id().clone(),
+        quit_item.id().clone(),
+    );
     MenuEvent::set_event_handler(Some(Arc::new(move |ev: MenuEvent| {
         if ev.id == shot_id {
             let running = running.clone();
@@ -176,10 +184,14 @@ pub fn run(config: &Config) {
                 std::thread::sleep(Duration::from_millis(250));
                 shoot(&running);
             });
+        } else if ev.id == update_id {
+            if let Some(mtm) = MainThreadMarker::new() {
+                updater::check_now(mtm);
+            }
         } else if ev.id == settings_id {
+            open_settings();
+        } else if ev.id == permission_id {
             open_screen_recording_settings();
-        } else if ev.id == config_id {
-            open_config();
         } else if ev.id == quit_id {
             std::process::exit(0);
         }
@@ -191,8 +203,11 @@ pub fn run(config: &Config) {
 thread_local! {
     /// Builds the menu-bar icon; run once the app has finished launching.
     static SETUP: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
-    /// Kept alive here: dropping it removes the icon.
+    /// Kept alive here: dropping or hiding it removes the icon, and macOS then forgets
+    /// where the user had dragged it.
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+    /// The registered capture shortcut, and the menu item that shows it.
+    static HOTKEY: RefCell<Option<Hotkey>> = const { RefCell::new(None) };
     /// The capture shortcut as the menu shows it, e.g. "⌘⇧2"; None if it didn't register.
     static SHORTCUT: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The "running" note is on screen.
@@ -261,9 +276,10 @@ fn show_running_alert(mtm: MainThreadMarker) {
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str("Snapmark is running"));
     alert.setInformativeText(&NSString::from_str(&format!(
-        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow. \
-         If you can't see it there, the menu bar may be too full and macOS hides it behind \
-         the camera notch. Open Snapmark again any time to get back here."
+        "{how}\n\nSnapmark has no window: it lives in the menu bar, as a frame with an arrow, \
+         next to the system icons at first. To move it, hold ⌘ and drag it. If you can't see it, the menu bar \
+         may be too full and macOS hides it behind the camera notch, or it is switched off \
+         in System Settings → Menu Bar. Open Snapmark again any time to get back here."
     )));
     alert.addButtonWithTitle(&NSString::from_str("OK"));
     alert.addButtonWithTitle(&NSString::from_str("Quit Snapmark"));
@@ -276,17 +292,97 @@ fn show_running_alert(mtm: MainThreadMarker) {
     app.hide(None);
 }
 
-/// Opens the config file in the default text editor, creating it from the commented
-/// example first if there is none.
-fn open_config() {
-    let path = crate::config::path();
-    if !path.exists() {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+struct Hotkey {
+    manager: GlobalHotKeyManager,
+    current: Option<HotKey>,
+    /// The config's `hotkey` as last applied, so an unchanged one isn't reported again.
+    applied: Option<Option<String>>,
+    shot_item: MenuItem,
+}
+
+/// The id of the registered capture shortcut, 0 for none. Read by the hotkey handler.
+static HOTKEY_ID: AtomicU32 = AtomicU32::new(0);
+
+/// Registers the capture shortcut (`None`: the default) in place of the current one, and
+/// shows it in the menu. A bad or taken shortcut is reported and the current one kept.
+fn set_hotkey(spec: Option<String>) {
+    HOTKEY.with(|h| {
+        let mut h = h.borrow_mut();
+        let Some(h) = h.as_mut() else { return };
+        if h.applied.as_ref() == Some(&spec) {
+            return;
         }
-        let _ = std::fs::write(&path, crate::config::TEMPLATE);
+        h.applied = Some(spec.clone());
+        let mut spec = spec.unwrap_or_else(|| DEFAULT_HOTKEY.into());
+        let wanted: HotKey = match spec.parse() {
+            Ok(k) => k,
+            Err(e) => {
+                clipboard::notify("Bad hotkey in config", &format!("{spec}: {e}"));
+                spec = DEFAULT_HOTKEY.into();
+                DEFAULT_HOTKEY.parse().expect("default hotkey")
+            }
+        };
+        if h.current == Some(wanted) {
+            return;
+        }
+        let old = h.current.take();
+        if let Some(old) = old {
+            let _ = h.manager.unregister(old);
+        }
+        match h.manager.register(wanted) {
+            Ok(()) => h.current = Some(wanted),
+            Err(e) => {
+                clipboard::notify(
+                    "Shortcut unavailable",
+                    &format!("{spec} is taken by another app, or Snapmark is running twice: {e}"),
+                );
+                if old.is_some_and(|k| h.manager.register(k).is_ok()) {
+                    h.current = old;
+                    return;
+                }
+            }
+        }
+        HOTKEY_ID.store(h.current.map_or(0, |k| k.id()), Ordering::Relaxed);
+        // What to tell people to press: only a shortcut that actually registered.
+        let shortcut = h.current.map(|_| pretty(&spec));
+        h.shot_item.set_text(match &shortcut {
+            Some(k) => format!("Take screenshot   {k}"),
+            None => "Take screenshot".into(),
+        });
+        SHORTCUT.with(|s| *s.borrow_mut() = shortcut);
+    });
+}
+
+/// The process id of the open Settings window, 0 for none.
+static SETTINGS_PID: AtomicU32 = AtomicU32::new(0);
+
+/// Opens the Settings window (`snapmark --settings`, a process of its own), or brings it
+/// to the front if it is open. When it closes, a changed shortcut takes effect.
+fn open_settings() {
+    let pid = SETTINGS_PID.load(Ordering::Relaxed);
+    if pid != 0 {
+        // Still starting up, it isn't an app yet: it comes to the front by itself then.
+        if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid as i32) {
+            #[allow(deprecated)]
+            app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+        }
+        return;
     }
-    let _ = Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
+    let exe = std::env::current_exe().unwrap_or_else(|_| "snapmark".into());
+    let mut child = match Command::new(exe).arg("--settings").spawn() {
+        Ok(c) => c,
+        Err(e) => return crate::platform::report_error("Could not open Settings", &e),
+    };
+    SETTINGS_PID.store(child.id(), Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        SETTINGS_PID.store(0, Ordering::Relaxed);
+        // A config that no longer parses keeps the shortcut that works.
+        dispatch2::DispatchQueue::main().exec_async(|| match Config::read() {
+            Ok(c) => set_hotkey(c.hotkey),
+            Err(e) => crate::platform::report_error("Problem in config.toml", &e),
+        });
+    });
 }
 
 /// Startup failed in a way the app can't run without: say so and quit.

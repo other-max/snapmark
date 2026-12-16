@@ -1,6 +1,9 @@
 # Snapmark settings: ~/.config/snapmark/config.toml (Windows: %APPDATA%\snapmark\config.toml)
-# Every setting is optional; remove the # to change one.
-# On macOS and Windows, quit and restart Snapmark after editing.
+# The Settings window (`snapmark --settings`, or Settings… in the macOS menu bar) changes
+# the everyday ones and keeps this file's comments. Every setting is optional; remove the
+# # to change one. Changes apply to the next capture. On macOS a changed hotkey applies
+# when a Settings window opened from the menu bar closes, or else after quitting and
+# reopening Snapmark. On Windows, quit and restart Snapmark after changing the hotkey.
 
 # Where screenshots are saved. The SNAPMARK_DIR environment variable overrides it.
 # save_dir = "~/Pictures/Screenshots"
@@ -12,6 +15,10 @@
 # "cmd+shift+2" on macOS and "ctrl+shift+2" on Windows.
 # (On Linux, bind `snapmark` to a key in your desktop's keyboard settings.)
 # hotkey = "cmd+shift+2"
+
+# Linux: look for a new Snapmark once a day (after a capture) and offer to install it.
+# On macOS, use Check for Updates… in the menu-bar menu instead.
+# check_for_updates = true
 
 # Rebind any single-key shortcut: action = key. Actions: select, arrow, line, box,
 # xbox, step, text, emoji, smaller, bigger, next_color, prev_color, step_down,

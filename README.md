@@ -53,7 +53,7 @@ layout's letters, as in other apps.
 | T | Text | Shift+Z or Ctrl+S | Copy and save |
 | E | Emoji | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
 
-**Left-handed?** Set `left_handed = true` in the config and the letter keys mirror onto the
+**Left-handed?** Turn on *Left-handed* in Settings (or `left_handed = true` in the config) and the letter keys mirror onto the
 right half (A↔;, S↔L, D↔K, F↔J, Q↔P, V↔M, and so on), with Ctrl+/ undo, Ctrl+, copy and
 Ctrl+L save added. Enter, Delete, Backspace, `[`/`]`, Esc and the usual Ctrl keys work in both modes.
 
@@ -83,12 +83,17 @@ curl -fsSL https://raw.githubusercontent.com/other-max/snapmark/main/linux/insta
 
 This downloads `snapmark-linux-amd64.deb` from the latest release and installs it with apt
 (asking for your password): `/usr/bin/snapmark` and an app-menu entry with an icon. Nothing
-else is needed: the clipboard and notifications are built in. Run the same line again to
-update; `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
+else is needed: the clipboard and notifications are built in. Snapmark looks for a new release
+once a day (after a capture) and offers to install it from a notification; right-click
+Snapmark in the app menu → *Check for Updates* to look now (or set
+`check_for_updates = false` to turn the daily check off). The check only asks GitHub for
+the latest release; the download is checked against the checksum GitHub publishes. Running the same line again also
+updates. `sudo apt remove snapmark` uninstalls. You can also download the `.deb` from a
 [release](https://github.com/other-max/snapmark/releases) and run
 `sudo apt install ./snapmark-linux-amd64.deb`.
 
-Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. If your
+Then bind `snapmark` to a key in COSMIC Settings → Keyboard → Custom shortcuts. The package
+also adds *Snapmark Settings* to the app menu. If your
 compositor lacks the clipboard's data-control protocol, Snapmark falls back to `wl-copy`
 when `wl-clipboard` is installed.
 
@@ -101,8 +106,13 @@ Download `Snapmark-macos.dmg` from the latest
 onto the Applications shortcut beside it (or into `~/Applications` without admin rights). No Homebrew or Xcode needed.
 See [macos/README.md](macos/README.md) for first-run steps, permissions and signing.
 
-On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it with
-`hotkey` in the config). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
+Snapmark updates itself on macOS with [Sparkle](https://sparkle-project.org): it checks
+once a day, and *Check for Updates…* in its menu checks now. Updating by hand from a new
+disk image? Quit Snapmark from its menu first, because macOS won't replace an app that's
+running.
+
+On macOS Snapmark lives in the menu bar; open the app again while it runs to get a Quit button. **⌘⇧2** starts a capture (change it in
+*Settings…* in its menu). In the editor, Cmd replaces Ctrl (⌘Z, ⌘C, ⌘S).
 
 ## Install (Windows)
 
@@ -115,10 +125,16 @@ please report what works and what doesn't.
 
 ## Configuration
 
-Settings live in `~/.config/snapmark/config.toml` (on Windows
-`%APPDATA%\snapmark\config.toml`); every one is optional.
-[config.example.toml](config.example.toml) lists them all with their defaults: where
-screenshots are saved, left-handed keys, the macOS and Windows shortcut, your own keys, and the shadow.
+The Settings window changes the everyday settings: where screenshots are saved, left-handed
+keys, the macOS shortcut, and the drop shadow, with a live preview. Open it from the macOS
+menu bar (*Settings…*), the Linux app menu (*Snapmark Settings*), or with
+`snapmark --settings`. Changes are saved as you make them.
+
+They live in `~/.config/snapmark/config.toml` (on Windows
+`%APPDATA%\snapmark\config.toml`), and every one is optional. The window edits the file in
+place, keeping your comments. [config.example.toml](config.example.toml) lists every
+setting with its default, including the ones only the file has, such as your own keys and
+the Windows shortcut.
 `SNAPMARK_DIR` overrides the save folder. A setting Snapmark doesn't know is reported in a
 notification, so typos don't fail silently.
 

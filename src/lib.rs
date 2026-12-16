@@ -7,6 +7,8 @@
 //! - `model`: annotations and their geometry; `render`: draws them (screen and export).
 //! - `export`: drop shadow, PNG and file saving.
 //! - `config`, `keys`, `tools`: settings, keyboard shortcuts and the tool list.
+//! - `updates`: the Linux update check (macOS uses Sparkle, in `platform::macos`).
+//! - `settings`: the Settings window, which edits the config file.
 
 pub mod config;
 mod editor;
@@ -16,7 +18,10 @@ pub mod keys;
 pub mod model;
 pub mod platform;
 pub mod render;
+pub mod settings;
 pub mod tools;
+#[cfg(target_os = "linux")]
+pub mod updates;
 
 use config::Config;
 
@@ -43,6 +48,8 @@ pub fn shot(config: &Config) {
     if let Some(done) = editor::run(images, keymap) {
         save_and_copy(done, config);
     }
+    #[cfg(target_os = "linux")]
+    updates::check_in_background_if_due(config);
 }
 
 /// Runs after the overlay has closed: shadow, PNG, save, clipboard, notification.

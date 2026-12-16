@@ -9,3 +9,8 @@ Terminal=false
 Categories=Graphics;Utility;
 Keywords=screenshot;capture;annotate;arrow;markup;
 StartupNotify=false
+Actions=check-updates;
+
+[Desktop Action check-updates]
+Name=Check for Updates
+Exec=snapmark --check-updates

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- macOS: the disk image opens to a styled window, with the app, an arrow and the
+  Applications shortcut laid out to drag across.
+- macOS: the menu-bar icon starts at the right end of the menu bar, next to the system
+  icons. macOS put it at the left end, which on a MacBook with a full menu bar is behind
+  the camera notch. Anyone who had moved it finds it there once; ⌘-drag it to move it.
+- New, more colorful app icon (orange to violet). On macOS 26 and later it ships in the
+  new icon format, so macOS shows it in full color instead of shrinking it onto a gray
+  tile.
+- macOS: automatic updates with Sparkle. Snapmark checks once a day and offers new
+  versions; *Check for Updates…* in the menu checks now. Install this version by hand
+  once (quit Snapmark first); later ones install themselves.
+- Linux: *Check for Updates* in the app-menu entry's right-click menu (or
+  `snapmark --check-updates`), and a daily check after a capture that offers to install
+  the new `.deb` (`check_for_updates = false` turns it off).
+- macOS: the app's build number (`CFBundleVersion`) is now its version.
+- A Settings window for the save folder, left-handed keys, the macOS capture shortcut and the
+  drop shadow (softness, drop and darkness, with a live preview). macOS: *Settings…* in the
+  menu bar replaces *Open config file*, and a new shortcut applies when the window closes.
+  Linux: *Snapmark Settings* in the app menu, or `snapmark --settings`. Changes are written
+  to config.toml as you make them, keeping its comments and other settings.
+
 ## 0.3.0-rc.1 (2026-12-15, release candidate)
 
 - Windows 10/11: a tray app with a global

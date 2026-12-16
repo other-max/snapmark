@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Snapmark Settings
+Comment=Save folder, left-handed shortcuts and the drop shadow
+Exec=snapmark --settings
+Icon=snapmark
+Terminal=false
+Categories=Settings;Graphics;
+Keywords=screenshot;snapmark;preferences;shadow;
+StartupNotify=true
+StartupWMClass=dev.snapmark.Settings

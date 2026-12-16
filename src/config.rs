@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Config {
     pub save_dir: Option<String>,
@@ -20,19 +20,35 @@ pub struct Config {
     /// Rebinds single-key shortcuts: action name = key, e.g. `copy_save = "Space"`.
     pub keys: BTreeMap<String, String>,
     pub shadow: ShadowCfg,
+    /// Linux: look for a new release once a day (macOS: Sparkle has its own setting).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub check_for_updates: bool,
 }
 
-/// Written by the macOS and Windows menus' "Open config file" when there is none yet.
-#[cfg(not(target_os = "linux"))]
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            save_dir: None,
+            left_handed: false,
+            hotkey: None,
+            keys: BTreeMap::new(),
+            shadow: ShadowCfg::default(),
+            check_for_updates: true,
+        }
+    }
+}
+
+/// Written by "Edit config file" in the Settings window, and by the Windows menu's "Open
+/// config file", when there is no config yet.
 pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Every key the config file may hold, per table ("" = top level).
 const KNOWN: [(&str, &[&str]); 2] = [
-    ("", &["save_dir", "left_handed", "hotkey", "keys", "shadow"]),
+    ("", &["save_dir", "left_handed", "hotkey", "keys", "shadow", "check_for_updates"]),
     ("shadow", &["enabled", "radius", "offset_y", "opacity"]),
 ];
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(default)]
 pub struct ShadowCfg {
     pub enabled: bool,
@@ -95,6 +111,19 @@ pub fn path() -> PathBuf {
 impl Config {
     /// Reads the config file. A missing file gives the defaults. Returns a warning for
     /// a file that can't be read (the defaults are used then) and for each unknown key.
+    /// Like `load`, but a file that can't be read or parsed is an error rather than the
+    /// defaults, for callers that should keep what they have then.
+    pub fn read() -> Result<Config, String> {
+        match std::fs::read_to_string(path()) {
+            Ok(s) => {
+                toml::from_str::<toml::Table>(&s).map_err(|e| format!("{}: {e}", path().display()))?;
+                Ok(Config::parse(&s).0)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("can't read {}: {e}", path().display())),
+        }
+    }
+
     pub fn load() -> (Config, Vec<String>) {
         match std::fs::read_to_string(path()) {
             Ok(s) => Config::parse(&s),
@@ -103,7 +132,7 @@ impl Config {
         }
     }
 
-    fn parse(s: &str) -> (Config, Vec<String>) {
+    pub(crate) fn parse(s: &str) -> (Config, Vec<String>) {
         let table: toml::Table = match toml::from_str(s) {
             Ok(t) => t,
             Err(e) => return (Config::default(), vec![format!("{}: {e}", path().display())]),
@@ -134,11 +163,75 @@ impl Config {
         match &self.save_dir {
             Some(d) if d.starts_with("~/") || d.starts_with("~\\") => home().join(&d[2..]),
             Some(d) => PathBuf::from(d),
-            #[cfg(windows)]
-            None => dirs::picture_dir().unwrap_or_else(|| home().join("Pictures")).join("Screenshots"),
-            #[cfg(not(windows))]
-            None => home().join("Pictures/Screenshots"),
+            None => default_save_dir(),
         }
+    }
+}
+
+/// Where screenshots go when neither the config nor SNAPMARK_DIR says.
+pub fn default_save_dir() -> PathBuf {
+    #[cfg(windows)]
+    return dirs::picture_dir().unwrap_or_else(|| home().join("Pictures")).join("Screenshots");
+    #[cfg(not(windows))]
+    home().join("Pictures/Screenshots")
+}
+
+/// Changes the config file in place: reads it (an empty document if there is none yet),
+/// lets `f` change it, and writes it back. Comments, layout and settings `f` doesn't
+/// touch are kept. Fails without writing when the file isn't valid TOML.
+pub fn edit(f: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<(), String>) -> Result<(), String> {
+    let path = path();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("can't read {}: {e}", path.display())),
+    };
+    let mut doc: toml_edit::DocumentMut =
+        text.parse().map_err(|e| format!("{} has an error, so it was left as it is: {e}", path.display()))?;
+    f(&mut doc)?;
+    write_file(&path, &doc.to_string()).map_err(|e| format!("can't save {}: {e}", path.display()))
+}
+
+/// Writes through a temporary file and a rename, so a crash never leaves half a file.
+/// A symlinked config (dotfiles) stays a symlink: its target is what gets replaced.
+fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    let written = std::fs::write(&tmp, text)
+        .and_then(|()| match std::fs::metadata(&path) {
+            // Keep a private config private.
+            Ok(m) => std::fs::set_permissions(&tmp, m.permissions()),
+            Err(_) => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&tmp, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Opens the config file in the default text editor, creating it from the commented
+/// example first if there is none.
+pub fn open_in_editor() {
+    let path = path();
+    if !path.exists() {
+        if let Err(e) = write_file(&path, TEMPLATE) {
+            crate::platform::report_error("Could not create the config file", &e);
+            return;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    let opened = std::process::Command::new("xdg-open").arg(&path).spawn();
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
+    // For the Windows port (src/platform/windows), which shares this file.
+    #[cfg(windows)]
+    let opened = std::process::Command::new("notepad.exe").arg(&path).spawn();
+    if let Err(e) = opened {
+        crate::platform::report_error("Could not open the config file", &format!("{}: {e}", path.display()));
     }
 }
 
@@ -233,6 +326,13 @@ mod tests {
                 assert!(text.contains(k), "config.example.toml doesn't mention {k}");
             }
         }
+    }
+
+    #[test]
+    fn update_checks_default_on() {
+        assert!(Config::default().check_for_updates);
+        assert!(Config::parse("left_handed = true").0.check_for_updates);
+        assert!(!Config::parse("check_for_updates = false").0.check_for_updates);
     }
 
     #[test]
