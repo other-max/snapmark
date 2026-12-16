@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Windows: the tray menu has *Settings…* (a new shortcut works as soon as the window
+  closes) in place of *Open config file*, and *Check for updates*. Snapmark also checks
+  once a day and says when a newer version is out (`check_for_updates = false` turns that
+  off).
+
 ## 0.3.0 (2026-12-16)
 
 - Windows 10/11: a tray app with a global

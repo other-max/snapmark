@@ -16,8 +16,9 @@
 # (On Linux, bind `snapmark` to a key in your desktop's keyboard settings.)
 # hotkey = "cmd+shift+2"
 
-# Linux: look for a new Snapmark once a day (after a capture) and offer to install it.
-# On macOS, use Check for Updates… in the menu-bar menu instead.
+# Linux and Windows: look for a new Snapmark once a day and offer it (Linux installs
+# it; Windows opens the download page). On macOS, use Check for Updates… in the
+# menu-bar menu instead.
 # check_for_updates = true
 
 # Rebind any single-key shortcut: action = key. Actions: select, arrow, line, box,

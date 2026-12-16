@@ -1,18 +1,23 @@
-//! Update checks on Linux. (macOS uses Sparkle instead: see platform/macos/updater.rs.)
+//! Update checks on Linux and Windows. (macOS uses Sparkle instead: see
+//! platform/macos/updater.rs.)
 //!
 //! `snapmark --check-updates` asks GitHub for the latest release. If it is newer than this
 //! build, a notification offers to install it. For the .deb that means downloading the
 //! new package and installing it with `pkexec apt-get install`, which asks for the
 //! password in the desktop's own dialog. The download must match the SHA-256 that GitHub
 //! recorded when the release was published. Other installs (built from source) get a button
-//! to the release page instead.
+//! to the release page instead. On Windows the release page opens: the .exe is replaced
+//! by hand.
 //!
-//! The same check runs on its own at most once a day, in the background after a capture,
-//! unless `check_for_updates = false` is set in config.toml. Only that check is quiet:
+//! The same check runs on its own at most once a day, in the background after a capture
+//! (and when the Windows tray app starts), unless `check_for_updates = false` is set in
+//! config.toml. Only that check is quiet:
 //! "up to date" and errors are shown only when someone asked. The check sends GitHub
 //! nothing but the request itself (its user agent names this version).
 
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
@@ -21,6 +26,7 @@ use crate::platform;
 
 const REPO: &str = "other-max/snapmark";
 /// The .deb's name on every release (see .github/workflows/linux.yml).
+#[cfg(target_os = "linux")]
 const DEB_ASSET: &str = "snapmark-linux-amd64.deb";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -29,11 +35,13 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 struct Release {
     tag_name: String,
     html_url: String,
+    #[cfg(target_os = "linux")]
     #[serde(default)]
     assets: Vec<Asset>,
 }
 
 #[derive(serde::Deserialize)]
+#[cfg(target_os = "linux")]
 struct Asset {
     name: String,
     browser_download_url: String,
@@ -59,11 +67,12 @@ fn is_newer(tag: &str, current: &str) -> bool {
 
 /// `timeout` covers the whole request, body included.
 fn agent(timeout: Duration) -> ureq::Agent {
-    use ureq::tls::{RootCerts, TlsConfig};
+    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    let provider = if cfg!(windows) { TlsProvider::NativeTls } else { TlsProvider::Rustls };
     ureq::Agent::config_builder()
         // The system's certificates, so a network that inspects TLS with its own
         // certificate authority (common at work) doesn't break the check.
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+        .tls_config(TlsConfig::builder().provider(provider).root_certs(RootCerts::PlatformVerifier).build())
         .timeout_global(Some(timeout))
         .user_agent(concat!("snapmark/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -100,6 +109,33 @@ pub fn check(quiet: bool) {
         return;
     }
     let version = release.tag_name.trim_start_matches('v');
+    #[cfg(windows)]
+    {
+        if quiet {
+            platform::notify(
+                "Snapmark update available",
+                &format!(
+                    "Version {version} is available (you have {current}). To get it, right-click the \
+                     Snapmark tray icon and choose Check for updates."
+                ),
+                None,
+            );
+        } else {
+            platform::notify(
+                "Snapmark update available",
+                &format!("Version {version} is available (you have {current}). Opening its download page."),
+                None,
+            );
+            open_url(&release.html_url);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    offer_linux(&release, version, current, quiet);
+}
+
+/// Installs the .deb when Snapmark came from it, else offers the release page.
+#[cfg(target_os = "linux")]
+fn offer_linux(release: &Release, version: &str, current: &str, quiet: bool) {
     let deb = release.assets.iter().find(|a| a.name == DEB_ASSET);
     // Each platform's build adds its file to the release on its own, so a release can be
     // "latest" for a few minutes before its .deb is there. The daily check waits for it.
@@ -124,6 +160,7 @@ pub fn check(quiet: bool) {
 /// Offers the update in a notification with one button and waits for a click. Without
 /// buttons (not every desktop shows them), a check someone asked for goes ahead, and the
 /// daily one says where to ask.
+#[cfg(target_os = "linux")]
 fn ask(body: &str, button: &str, quiet: bool) -> bool {
     const TITLE: &str = "Snapmark update available";
     let has_buttons = notify_rust::get_capabilities().is_ok_and(|caps| caps.iter().any(|c| c == "actions"));
@@ -154,6 +191,7 @@ fn ask(body: &str, button: &str, quiet: bool) -> bool {
 
 /// Installed by the .deb (rather than built from source): apt can replace it. The .deb
 /// is built for amd64 only.
+#[cfg(target_os = "linux")]
 fn installed_from_deb() -> bool {
     if !cfg!(target_arch = "x86_64") {
         return false;
@@ -162,12 +200,14 @@ fn installed_from_deb() -> bool {
     exe.as_deref() == Some(Path::new("/usr/bin/snapmark")) && Path::new("/var/lib/dpkg/info/snapmark.list").exists()
 }
 
+#[cfg(target_os = "linux")]
 fn pkexec() -> Option<&'static Path> {
     ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().map(Path::new).find(|p| p.exists())
 }
 
 /// Downloads the .deb, checks it against the SHA-256 GitHub recorded for it, and
 /// installs it through pkexec (the desktop asks for the password).
+#[cfg(target_os = "linux")]
 fn install(asset: &Asset, version: &str, pkexec: &Path) {
     let dir = match tempfile::Builder::new().prefix("snapmark-update-").tempdir() {
         Ok(d) => d,
@@ -206,6 +246,7 @@ fn install(asset: &Asset, version: &str, pkexec: &Path) {
 }
 
 /// Saves `url` to `to` and returns its SHA-256 in hex.
+#[cfg(target_os = "linux")]
 fn download(url: &str, to: &Path) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
@@ -227,13 +268,16 @@ fn download(url: &str, to: &Path) -> std::io::Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+#[cfg(target_os = "linux")]
 fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
 }
 
 fn open_url(url: &str) {
-    if let Err(e) = Command::new("xdg-open").arg(url).spawn() {
+    // Explorer opens a URL in the default browser.
+    let opener = if cfg!(windows) { "explorer.exe" } else { "xdg-open" };
+    if let Err(e) = Command::new(opener).arg(url).spawn() {
         platform::report_error("Couldn't open the download page", &e);
     }
 }
@@ -272,6 +316,7 @@ pub fn check_in_background_if_due(config: &Config) {
         .stderr(std::process::Stdio::null());
     // Own session, like the clipboard server: it must outlive this capture.
     // SAFETY: setsid is async-signal-safe and touches nothing in the parent.
+    #[cfg(target_os = "linux")]
     unsafe {
         use std::os::unix::process::CommandExt;
         cmd.pre_exec(|| rustix::process::setsid().map(|_| ()).map_err(std::io::Error::from));
@@ -306,7 +351,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.tag_name, "v0.3.0");
-        assert_eq!(r.assets[0].name, DEB_ASSET);
-        assert_eq!(r.assets[0].digest.as_deref(), Some("sha256:ab"));
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(r.assets[0].name, DEB_ASSET);
+            assert_eq!(r.assets[0].digest.as_deref(), Some("sha256:ab"));
+        }
     }
 }

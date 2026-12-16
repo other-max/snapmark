@@ -7,7 +7,7 @@
 //! - `model`: annotations and their geometry; `render`: draws them (screen and export).
 //! - `export`: drop shadow, PNG and file saving.
 //! - `config`, `keys`, `tools`: settings, keyboard shortcuts and the tool list.
-//! - `updates`: the Linux update check (macOS uses Sparkle, in `platform::macos`).
+//! - `updates`: the Linux and Windows update check (macOS uses Sparkle, in `platform::macos`).
 //! - `settings`: the Settings window, which edits the config file.
 
 pub mod config;
@@ -20,7 +20,7 @@ pub mod platform;
 pub mod render;
 pub mod settings;
 pub mod tools;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 pub mod updates;
 
 use config::Config;
@@ -48,7 +48,7 @@ pub fn shot(config: &Config) {
     if let Some(done) = editor::run(images, keymap) {
         save_and_copy(done, config);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     updates::check_in_background_if_due(config);
 }
 
