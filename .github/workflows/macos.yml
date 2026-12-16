@@ -82,6 +82,33 @@ jobs:
           REQUIRE_ICON=1 macos/bundle.sh
           rm -f "$RUNNER_TEMP/sign.p12"
 
+      # What Finder will draw for the app on this macOS: a gray tile here means the
+      # macOS 26 icon (Assets.car) isn't being used.
+      - name: Icon preview
+        run: |
+          xcrun assetutil --info dist/Snapmark.app/Contents/Resources/Assets.car | head -60 || true
+          plutil -p dist/Snapmark.app/Contents/Info.plist | grep -i icon
+          cat > "$RUNNER_TEMP/icon.swift" <<'SWIFT'
+          import AppKit
+          let side = 512
+          let img = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          img.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+          NSGraphicsContext.restoreGraphicsState()
+          try! rep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+          SWIFT
+          swift "$RUNNER_TEMP/icon.swift" "$PWD/dist/Snapmark.app" "$PWD/icon-preview-macos.png"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icon-preview-macos
+          path: icon-preview-macos.png
+
       # A step of its own, so the build above never sees the key.
       - name: Update feed (appcast.xml)
         # Releases only: a prerelease tag (v1.2.3-rc.1) builds without a feed, so installed
