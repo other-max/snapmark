@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-16)
 
+- Windows 10/11: a tray app with a global
+  shortcut (default Ctrl+Shift+2) and the same editor. Built by CI as an unsigned
+  `Snapmark-windows-x64.exe`; see windows/README.md.
 - macOS: notifications come from Snapmark itself, with its icon, instead of from Script
   Editor. A saved screenshot's notification shows a thumbnail, and clicking it shows the
   file in Finder. macOS asks once whether Snapmark may show notifications.
@@ -25,12 +28,6 @@
   menu bar replaces *Open config file*, and a new shortcut applies when the window closes.
   Linux: *Snapmark Settings* in the app menu, or `snapmark --settings`. Changes are written
   to config.toml as you make them, keeping its comments and other settings.
-
-## 0.3.0-rc.1 (2026-12-15, release candidate)
-
-- Windows 10/11: a tray app with a global
-  shortcut (default Ctrl+Shift+2) and the same editor. Built by CI as an unsigned
-  `Snapmark-windows-x64.exe`; see windows/README.md.
 
 ## 0.2.1 (2026-12-15)
 
