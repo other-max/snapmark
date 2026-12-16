@@ -26,7 +26,6 @@ use objc2_app_kit::NSApplication;
 use objc2_foundation::{NSBundle, NSString};
 use tray_icon::menu::MenuItem;
 
-
 const RELEASES_URL: &str = "https://github.com/other-max/snapmark/releases/latest";
 
 /// The menu item's text when no update is waiting.

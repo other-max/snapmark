@@ -4,8 +4,8 @@
 pub mod agent;
 mod capture;
 mod clipboard;
-pub mod overlay;
 mod notify;
+pub mod overlay;
 mod updater;
 
 pub use capture::{capture_all, has_permission};
