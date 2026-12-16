@@ -120,21 +120,21 @@ Download `Snapmark-windows-x64.exe` from the
 latest [release](https://github.com/other-max/snapmark/releases) and run it; it needs no
 installer. It isn't code-signed, so SmartScreen asks first (**More info → Run anyway**).
 Snapmark then sits in the notification area by the clock: **Ctrl+Shift+2** or a click on
-its icon starts a capture. See [windows/README.md](windows/README.md) for details, and
-please report what works and what doesn't.
+its icon starts a capture, and its menu has *Settings…* and *Check for updates*. See
+[windows/README.md](windows/README.md) for details, and please report what works and what
+doesn't.
 
 ## Configuration
 
 The Settings window changes the everyday settings: where screenshots are saved, left-handed
-keys, the macOS shortcut, and the drop shadow, with a live preview. Open it from the macOS
-menu bar (*Settings…*), the Linux app menu (*Snapmark Settings*), or with
-`snapmark --settings`. Changes are saved as you make them.
+keys, the macOS and Windows shortcut, and the drop shadow, with a live preview. Open it from
+the macOS menu bar or the Windows tray icon (*Settings…*), the Linux app menu (*Snapmark
+Settings*), or with `snapmark --settings`. Changes are saved as you make them.
 
 They live in `~/.config/snapmark/config.toml` (on Windows
 `%APPDATA%\snapmark\config.toml`), and every one is optional. The window edits the file in
 place, keeping your comments. [config.example.toml](config.example.toml) lists every
-setting with its default, including the ones only the file has, such as your own keys and
-the Windows shortcut.
+setting with its default, including the ones only the file has, such as your own keys.
 `SNAPMARK_DIR` overrides the save folder. A setting Snapmark doesn't know is reported in a
 notification, so typos don't fail silently.
 

@@ -34,9 +34,12 @@ wl-clipboard-rs = "0.9"
 notify-rust = "4"
 # Update checks (src/updates.rs): GitHub's release API and the .deb download.
 ureq = { version = "3", features = ["json", "platform-verifier"] }
-serde_json = "1"
 sha2 = "0.10"
 tempfile = "3"
+
+# Linux and Windows: update checks (src/updates.rs). macOS uses Sparkle.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
@@ -84,6 +87,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 clipboard-win = "5"
+# Update checks through Windows' own TLS (SChannel) and proxy settings: the system's
+# certificates and proxy, as at work, and no C library to build.
+ureq = { version = "3", default-features = false, features = ["json", "native-tls-no-default", "win-system-proxy"] }
 notify-rust = "4"
 dirs = "6"
 

@@ -26,7 +26,7 @@ Requires 64-bit Windows 10 (version 1703 or later) or Windows 11.
 
 Snapmark has no window. Its icon sits in the notification area by the clock; Windows may
 tuck it behind the **^** arrow. Click the icon to take a screenshot, right-click it for
-the menu (open the screenshots folder, open the config file, quit).
+the menu: open the screenshots folder, Settings…, Check for updates, quit.
 
 To start it when you sign in: press Win+R, type `shell:startup`, and put a shortcut to
 the .exe in the folder that opens.
@@ -34,21 +34,22 @@ the .exe in the folder that opens.
 Screenshots are saved to `Pictures\Screenshots`. Notifications appear under the name
 *Windows PowerShell*: Windows only shows an app's own name for installed apps.
 
+**Updates.** Once a day Snapmark asks GitHub whether there's a newer release and, if so,
+says so in a notification. Tray icon → *Check for updates* checks now and opens the
+download page of a newer version: download it, quit Snapmark from the tray, and replace
+the old .exe with the new one. `check_for_updates = false` in the config turns the daily
+check off. The check only asks GitHub for the latest release; it sends nothing else.
+
 ## Configuration
 
-Tray icon → *Open config file* creates `%APPDATA%\snapmark\config.toml` from
-[config.example.toml](../config.example.toml), with every setting commented out, and opens
-it in Notepad. Quit and restart Snapmark after editing it. The capture shortcut:
-
-```toml
-hotkey = "ctrl+shift+2"   # e.g. "ctrl+alt+s", "alt+shift+a"
-```
-
-For a folder, use single quotes or forward slashes, since TOML treats `\` in double
+Tray icon → *Settings…* changes the capture shortcut, the save folder, left-handed keys
+and the shadow; a new shortcut works as soon as the window closes. Everything is kept in
+`%APPDATA%\snapmark\config.toml` (see [config.example.toml](../config.example.toml)), which
+you can also edit by hand; restart Snapmark after that. For a folder there, use single quotes or forward slashes, since TOML treats `\` in double
 quotes as an escape: `save_dir = 'D:\Screenshots'` or `save_dir = "D:/Screenshots"`.
 
 Windows itself uses PrtScn and Win+Shift+S for its own screenshot tool, so pick a
-combination nothing else uses. If the shortcut is taken, a notification says so and the
+shortcut nothing else uses. If the shortcut is taken, a notification says so and the
 tray icon still works.
 
 ## What to test (if you're helping test)

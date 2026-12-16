@@ -20,8 +20,9 @@ pub struct Config {
     /// Rebinds single-key shortcuts: action name = key, e.g. `copy_save = "Space"`.
     pub keys: BTreeMap<String, String>,
     pub shadow: ShadowCfg,
-    /// Linux: look for a new release once a day (macOS: Sparkle has its own setting).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// Linux and Windows: look for a new release once a day (macOS: Sparkle has its own
+    /// setting).
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub check_for_updates: bool,
 }
 
@@ -38,8 +39,7 @@ impl Default for Config {
     }
 }
 
-/// Written by "Edit config file" in the Settings window, and by the Windows menu's "Open
-/// config file", when there is no config yet.
+/// Written by "Edit config file" in the Settings window when there is no config yet.
 pub const TEMPLATE: &str = include_str!("../config.example.toml");
 
 /// Every key the config file may hold, per table ("" = top level).

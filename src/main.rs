@@ -17,6 +17,7 @@ Usage:
   snapmark --settings Open the Settings window.
   snapmark --check-updates
                       Linux: look for a newer release and offer to install it.
+                      Windows: look for a newer release and open its download page.
                       (macOS: Check for Updates… in the menu-bar menu.)
   snapmark --help     Show this help.
   snapmark --version  Show the version.
@@ -39,7 +40,7 @@ fn main() {
         Some("--serve-clipboard") => snapmark::platform::serve_clipboard(args.get(1).map_or("image/png", |s| s)),
         Some("--shot") => snapmark::shot(&load_config()),
         Some("--settings") => snapmark::settings::run(),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         Some("--check-updates") => snapmark::updates::check(args.get(1).is_some_and(|a| a == "--quiet")),
         #[cfg(target_os = "linux")]
         None => snapmark::shot(&load_config()),
