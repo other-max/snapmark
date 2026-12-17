@@ -57,6 +57,11 @@ pub fn dim_tiles(img: &OutputImage) -> Tiles {
     tiles(&render::pixmap_from_rgba(img.width, img.height, dim), None)
 }
 
+/// The monitor as captured, for the inside of a region being dragged out.
+pub fn full_tiles(img: &OutputImage) -> Tiles {
+    tiles(&render::pixmap_from_rgba(img.width, img.height, img.rgba.clone()), None)
+}
+
 /// A monitor as placed on the desktop.
 pub struct Placed<'a> {
     pub image: &'a OutputImage,

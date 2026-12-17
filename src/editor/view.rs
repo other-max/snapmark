@@ -287,7 +287,24 @@ impl canvas::Program<Msg, cosmic::Theme, cosmic::Renderer> for Images<'_> {
         for (r, h) in &s.dim {
             frame.draw_image(Rectangle::new(Point::new(r.x * k, r.y * k), Size::new(r.width * k, r.height * k)), h);
         }
-        if let (Some(r), Some((view, scale))) = (ed.region, &ed.view) {
+        if let (Some(r), true) = (ed.region, ed.live_region()) {
+            // Clip to the same pixels the outline traces.
+            let ke = ed.export_scale(r);
+            let (x, y, w, h) = region_px(r, ke);
+            let clip = Rectangle::new(
+                Point::new(x as f32 / ke - ox, y as f32 / ke - oy),
+                Size::new(w as f32 / ke, h as f32 / ke),
+            );
+            frame.with_clip(clip, |f| {
+                // Only the tiles under the region, so a small drag uploads little.
+                for (t, img) in &s.full {
+                    let at = Rectangle::new(Point::new(t.x * k, t.y * k), Size::new(t.width * k, t.height * k));
+                    if at.intersects(&clip) {
+                        f.draw_image(at, img);
+                    }
+                }
+            });
+        } else if let (Some(r), Some((view, scale))) = (ed.region, &ed.view) {
             let (x, y, _, _) = region_px(r, *scale);
             let k = 1.0 / scale;
             for (t, h) in view {

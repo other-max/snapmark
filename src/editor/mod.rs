@@ -198,6 +198,9 @@ enum Drag {
 struct Screen {
     image: OutputImage,
     dim: Tiles,
+    /// The monitor at full brightness, shown inside the region while it is being
+    /// dragged out (see `Editor::live_region`).
+    full: Tiles,
     /// Top-left corner, logical units. Wayland fills it in when the output is announced.
     pos: Option<(f32, f32)>,
     /// Image pixels per logical unit.
@@ -209,6 +212,7 @@ impl Screen {
     fn new(image: OutputImage) -> Screen {
         Screen {
             dim: image::dim_tiles(&image),
+            full: image::full_tiles(&image),
             pos: image.pos,
             scale: image.scale.unwrap_or(1.0),
             image,
@@ -399,6 +403,13 @@ impl Editor {
 
     /// Pixels per logical unit for the region: the highest of the monitors it touches,
     /// so nothing is exported below its native resolution.
+    /// The region is being drawn, moved or resized and holds no annotations: the
+    /// screen shows it straight from the monitors' tiles, with no composite.
+    pub(super) fn live_region(&self) -> bool {
+        self.objs.is_empty()
+            && matches!(self.drag, Drag::NewRegion { .. } | Drag::RegionResize { .. } | Drag::RegionMove { .. })
+    }
+
     pub(super) fn export_scale(&self, r: Region) -> f32 {
         self.screens
             .iter()
@@ -463,7 +474,12 @@ impl Editor {
                 }
             }
         }
-        match self.compose(self.editing.map(|i| (i, self.caret))) {
+        // While the region itself is being dragged with nothing drawn yet, the overlay
+        // shows the monitors' own tiles clipped to it instead of a fresh composite.
+        // Cropping, rendering and re-uploading the whole region on every pointer move
+        // grows with its area and made the outline lag behind large drags.
+        let composite = if self.live_region() { None } else { self.compose(self.editing.map(|i| (i, self.caret))) };
+        match composite {
             Some((pm, scale)) => {
                 let prev = self.last_pm.as_ref().zip(self.view.as_ref().map(|v| &v.0));
                 self.view = Some((image::tiles(&pm, prev), scale));

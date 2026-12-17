@@ -149,3 +149,27 @@ fn a_2x_monitor_exports_at_native_pixels() {
     let out = ed.outcome.lock().unwrap().take().expect("an image");
     assert_eq!((out.image.width, out.image.height, out.save, out.scale), (200, 100, true, 2.0));
 }
+
+#[test]
+fn dragging_out_a_region_skips_the_composite_until_release() {
+    let mut ed = editor();
+    let _ = ed.update_msg(Msg::Press { q: p(20.0, 20.0), right: false });
+    let _ = ed.update_msg(Msg::Move { q: p(300.0, 200.0) });
+    assert!(matches!(ed.drag, Drag::NewRegion { .. }));
+    assert!(ed.live_region());
+    assert!(ed.view.is_none(), "no composite while the region is being dragged");
+    let _ = ed.update_msg(Msg::Release);
+    assert!(!ed.live_region());
+    assert!(ed.view.is_some(), "the composite is built on release");
+}
+
+#[test]
+fn resizing_a_region_with_annotations_keeps_the_composite() {
+    let mut ed = editor();
+    drag(&mut ed, p(100.0, 100.0), p(200.0, 150.0));
+    let _ = ed.update_msg(Msg::Press { q: p(350.0, 250.0), right: false });
+    let _ = ed.update_msg(Msg::Move { q: p(370.0, 270.0) });
+    assert!(matches!(ed.drag, Drag::RegionResize { .. }));
+    assert!(!ed.live_region());
+    assert!(ed.view.is_some());
+}
