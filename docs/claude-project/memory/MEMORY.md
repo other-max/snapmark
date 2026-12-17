@@ -1,0 +1,11 @@
+# Project memory index
+- [mac-port.md](mac-port.md): macOS port constraints, options offered, decision status
+- [windows-port.md](windows-port.md): experimental Windows port, PR #3, testing status
+- [snapmark-editor.md](snapmark-editor.md): shortcut layout, per-tool settings, build deps, commit authorship
+- Max asked (2026-12-14): when a code thread thinks it's done, run an adversarial review before reporting. Snapmark is meant as OSS, so simplicity, best practices and docs matter.
+- Max doesn't merge: we merge PRs once they're tested and reviewed. Mac signing repo secrets were added 2026-12-14. Master history was rewritten to remove a non-public email address (9e0b930).
+- 2026-12-14: old repo deleted and recreated as public other-max/snapmark from Max's machine; default branch main. Max then said he's fine giving the Claude GitHub app access, so cloud threads can push once he adds it.
+- 2026-12-15: Max asked for a dedicated local folder: his local clone is a clean clone of main with a local-only CLAUDE.md. An older checkout was retired 2026-12-15; push/tag from the local clone now.
+- 2026-12-15 open PRs: 4 (menu bar icon + Sunrise icon), 5 (Sparkle/update check; needs repo secret SPARKLE_ED_PRIVATE_KEY), 6 (Settings window incl. drop shadow).
+- Max (2026-12-15): "We should be developing locally." Run code threads on his machine in his local clone (remote_control), not in the cloud; don't leave things only in the project's shared files.
+- Max wants a tidy workspace: resolve threads as soon as their work is shipped or superseded (e.g. folded into a combined PR), without asking. 2026-12-15: PRs 2/4/5/6 combined into PR 7 (Mac DMG to test).
